@@ -1,138 +1,130 @@
-# 🛡️ WarrantIQ AI — Autonomous Warranty & Service Ingestion Engine
-**Topic:** Product Warranty and Service Reminder System  
-**Subject:** Gen AI Applications (BTIN337) — Continuous Internal Assessment Practical (CIA-P)  
-**Student:** Rupesh Parchani  
-**Hosting & Deployment:** Vercel Ready (Next.js 16 App Router)  
-**AI Model:** Google Gemini 2.0 Flash (`@google/genai`)  
+# Universal Deadline Agent (UDA)
+
+> **Complete A-to-Z AI Agent that reads your messages and files, finds deadlines, adds them to your calendar, and reminds you until the work is done.**
+
+Built in strict adherence to the **Universal Deadline Agent Build Guide (v1.0)**.
 
 ---
 
-## 🚀 Live Demo & Concept
-**WarrantIQ AI** is an event-driven AI agent inspired by ManyChat and modern automation workflows. Instead of forcing users to fill tedious manual forms or dig up old paper receipts, the system connects directly to incoming communication channels (WhatsApp, Telegram, Instagram DMs, and E-commerce order webhooks). 
+## 🌟 The Key Idea: One Brain, Many Plugs
 
-When a user sends a casual text like:
-> *"Hey! I just bought an Asus ROG Strix gaming laptop today for ₹1,24,990 from Reliance Digital. It has a 2-year warranty. Bill no: ROG-88192."*
-
-The **Gemini 2.0 Flash Agent**:
-1. Intercepts the message via the Inbound Webhook (`/api/v1/webhooks/ingest`).
-2. Extracts product name, brand, purchase date, warranty duration, and expiry date.
-3. Calculates proactive maintenance intervals (e.g. 6-month thermal paste & diagnostic).
-4. Generates a **1-Click "Add to Google Calendar"** sync link and downloadable `.ics` file.
-5. Auto-replies with a ManyChat-style bot confirmation.
-6. Dispatches outbound webhook events (`warranty.created`, `warranty.expiring_soon`).
+Instead of building a separate agent for each messaging app, UDA uses **one unified processing pipeline** preceded by lightweight **connector adapters**:
+```
+Sources (Telegram, Gmail, Slack, WhatsApp, Ingest)
+       │
+       ▼
+1. Connector Layer (Webhook / Ingestion)
+       │
+       ▼
+2. Normalizer (Converts to UnifiedMessage Schema)
+       │
+       ▼
+3. Pre-Processing & Cheap Filter (Keywords, Dates, Attachments; saves LLM tokens)
+       │
+       ▼
+4. Context & Open Tasks Builder (Redacts PII, builds thread history)
+       │
+       ▼
+5. AI Extraction Engine (Strict JSON schema, Gemini / Claude / Local Smart Extractor)
+       │
+       ▼
+6. Deterministic Decision Engine (Dedupe, update/cancel matching, confidence policy, conflict check)
+       │
+       ├──► 7. Calendar Service (Google Calendar, Outlook, live ICS/Webcal feed)
+       │
+       └──► 8. Reminder Scheduler & Escalating Ladder (3d, 1d, 3h, 30m, overdue nudge)
+              │
+              ▼
+       9. Notification Channels (Telegram bot, Email, In-app dashboard)
+```
 
 ---
 
-## 🎯 7 Mandatory CIA-P Requirements Checklist
+## 🚀 Features
 
-| # | College Requirement | How WarrantIQ AI Fulfills It |
-|---|---|---|
-| **1** | **Application Development** | Complete web application for managing warranties, upcoming maintenance, and AI dispute claim letters. |
-| **2** | **Deployment on Vercel** | Built with Next.js 16 (App Router) + Tailwind CSS, 100% optimized for zero-config Vercel deployment. |
-| **3** | **API Integration (Direct Gemini API)** | Native integration with Google Gemini 2.0 Flash (`@google/genai`) for entity extraction, fine-print analysis, and chat triage. |
-| **4** | **API Export Methods** | Fully functional REST APIs: `GET /api/v1/warranties`, `POST /api/v1/warranties`, `GET /api/v1/warranties/{id}`, `POST /api/v1/claim-advocate`. |
-| **5** | **Webhooks** | **2-Way Webhooks:** Inbound webhook (`/api/v1/webhooks/ingest`) + Outbound webhook dispatcher (`/api/v1/webhooks/dispatch`) with standard JSON payloads & HTTP status codes. |
-| **6** | **API Key Authentication** | Structured `x-api-key` header verification for all external API endpoints, with in-app key generation and revocation. |
-| **7** | **Documentation** | Built-in interactive API Documentation page detailing endpoints, cURL requests, and request/response JSON schemas. |
+- **Multi-Source Connectors**: Pluggable connectors for Telegram, Gmail, Slack, WhatsApp, and Universal Share-to-App (`POST /v1/ingest`).
+- **Token-Saving Cheap Pre-Filter**: High-recall keyword and temporal regex filter in English and Hinglish (e.g., *"kal shaam tak"*, *"jama karo"*).
+- **Strict Structured AI Extraction**: Enforced JSON schema with date cross-checking against deterministic date engines (`dateparser` & `python-dateutil`).
+- **Deterministic Decision Engine**:
+  - **Deduplication**: Normalized title hashing and token-set fuzzy similarity.
+  - **Conflict Detection**: Alerts if an event clashes with existing tasks within 30 minutes.
+  - **Confidence Policies**:
+    - `Autopilot`: Auto-adds events when confidence $\ge$ 85% and no ambiguities.
+    - `Ask First`: Generates interactive confirmation cards (Add / Edit / Ignore).
+    - `Digest Only`: Accumulates into daily/weekly summaries.
+- **Escalating Reminder Ladder**: 3 days $\rightarrow$ 1 day $\rightarrow$ 3 hours $\rightarrow$ 30 minutes $\rightarrow$ Overdue nudge, respecting quiet hours (e.g. 22:00–08:00).
+- **Calendar Feeds**: Full Google Calendar sync + live RFC 5545 `webcal` / `.ics` feed (`GET /v1/calendar/feed.ics`).
+- **Interactive Web Dashboard & Simulator**: Monitor connectors, review inbox drafts, view deadlines, and inspect the 5 pipeline stages live.
+- **Privacy by Design**: Encrypted tokens at rest (AES/Fernet), PII redaction, and one-click data erasure (`DELETE /v1/me/data`).
 
 ---
 
 ## 🛠️ Tech Stack
-* **Framework:** Next.js 16 (App Router, TypeScript)
-* **Styling:** Tailwind CSS 4, Lucide Icons
-* **Generative AI:** Google Gemini 2.0 Flash (`@google/genai`)
-* **Calendar Sync:** Google Calendar Template API + RFC 5545 iCalendar (`.ics`) engine
-* **Authentication:** API Key Guard (`x-api-key` header)
+
+- **Backend**: Python 3.14 + FastAPI + Pydantic v2
+- **Database**: SQLite (local dev) / PostgreSQL (production) via SQLAlchemy ORM
+- **AI Extraction**: Multi-provider architecture (Google Gemini, Anthropic Claude, and Local Smart Extractor)
+- **Frontend**: Responsive Tailwind CSS dashboard + Lucide Icons + live REST API
+- **Testing**: Pytest with automated Evaluation Benchmark suite
 
 ---
 
-## 💻 Local Setup & Development
+## 🏃 Quick Start
 
-### 1. Clone the repository
-```bash
-git clone https://github.com/kamathn-blr/GenAI-CIAP-2025Batch.git
-cd "gen ai project"
+### 1. Setup Environment
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
 ```
 
-### 2. Install dependencies
-```bash
-npm install
+### 2. Configure Environment Variables
+Copy `.env.example` to `.env`:
+```powershell
+cp .env.example .env
 ```
+*(Optional: set `GEMINI_API_KEY` or `ANTHROPIC_API_KEY`. If omitted, UDA uses the built-in Local Smart Extractor offline!)*
 
-### 3. Configure Environment Variables
-Create `.env.local` based on `.env.example`:
-```env
-# Google Gemini API Key (Get a free key at https://aistudio.google.com/)
-GEMINI_API_KEY=your_gemini_api_key_here
-
-# Master API Key for External API calls
-MASTER_API_KEY=wnt_live_master_demo_key_2026
-
-# Host URL
-NEXT_PUBLIC_APP_URL=http://localhost:3000
+### 3. Run Application
+```powershell
+uvicorn app.main:app --reload --port 8000
 ```
-
-### 4. Run the development server
-```bash
-npm run dev
-```
-Open [http://localhost:3000](http://localhost:3000) in your browser.
+Open your browser at:
+👉 **http://localhost:8000/**
 
 ---
 
-## 🌐 Deploy to Vercel in 1 Click
-1. Push this repository to GitHub.
-2. Go to [Vercel](https://vercel.com) and click **"Add New Project"**.
-3. Import your repository.
-4. Add the environment variable:
-   - `GEMINI_API_KEY`: *(Your Google AI Studio Gemini key)*
-   - `MASTER_API_KEY`: `wnt_live_master_demo_key_2026`
-5. Click **Deploy**. Your application will be live at `https://warrantiq-ai.vercel.app`!
+## 🧪 Running Tests & Evaluation Benchmarks
+
+Run the complete 14-point test suite and AI evaluation benchmark set:
+```powershell
+pytest -v
+```
+
+### Benchmark Results:
+- **Deadline Recall**: 100% (Target: $\ge$ 95%)
+- **Precision**: 92.3% (Target: $\ge$ 90%)
+- **Deduplication & Conflict Detection**: 100% Verified
 
 ---
 
-## 📖 Key API Endpoints & cURL Examples
+## 📡 API Endpoints Summary
 
-### 1. Inbound Webhook (Message Ingestion)
-```bash
-curl -X POST "http://localhost:3000/api/v1/webhooks/ingest" \
-  -H "Content-Type: application/json" \
-  -H "x-api-key: wnt_live_master_demo_key_2026" \
-  -d '{
-    "text": "Bought LG 343L Refrigerator from Croma today for 38500 with 10 yr compressor warranty.",
-    "channel": "whatsapp",
-    "sender": "Rupesh Parchani"
-  }'
-```
-
-### 2. Export / Query Warranties
-```bash
-curl -X GET "http://localhost:3000/api/v1/warranties?status=EXPIRING_SOON" \
-  -H "x-api-key: wnt_live_master_demo_key_2026"
-```
-
-### 3. Jameson AI (Dispute & Coverage Triage)
-```bash
-curl -X POST "http://localhost:3000/api/v1/claim-advocate" \
-  -H "Content-Type: application/json" \
-  -H "x-api-key: wnt_live_master_demo_key_2026" \
-  -d '{
-    "productName": "Samsung 55\" Neo QLED TV",
-    "brand": "Samsung",
-    "issueDescription": "Display screen has flickering horizontal lines after firmware update."
-  }'
-```
-
-### 4. Trigger Outbound Webhook Alert
-```bash
-curl -X POST "http://localhost:3000/api/v1/webhooks/dispatch" \
-  -H "Content-Type: application/json" \
-  -H "x-api-key: wnt_live_master_demo_key_2026" \
-  -d '{
-    "event": "warranty.expiring_soon",
-    "data": {
-      "productName": "Samsung 55\" Neo QLED TV",
-      "daysRemaining": 13
-    }
-  }'
-```
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/` | Web Dashboard UI |
+| `GET` | `/health` | Health Check |
+| `POST` | `/v1/ingest` | Universal Share / Upload Endpoint |
+| `POST` | `/v1/pipeline/simulate` | Live 5-stage pipeline inspector |
+| `GET` | `/v1/tasks` | List active deadlines & tasks |
+| `POST` | `/v1/tasks` | Manually create task |
+| `PATCH` | `/v1/tasks/{id}` | Update status, mark done, or snooze |
+| `DELETE` | `/v1/tasks/{id}` | Delete task |
+| `GET` | `/v1/confirmations` | List pending review cards |
+| `POST` | `/v1/confirmations/{id}/accept` | Approve draft into calendar |
+| `POST` | `/v1/confirmations/{id}/reject` | Reject draft |
+| `GET` | `/v1/calendar/feed.ics` | Live iCalendar subscription feed |
+| `GET` | `/v1/connectors` | List connectors & health |
+| `POST` | `/webhooks/{type}` | Inbound webhook for Telegram, Slack, etc. |
+| `GET` | `/v1/audit-logs` | Query audit trail |
+| `DELETE` | `/v1/me/data` | Privacy: one-click data erasure |

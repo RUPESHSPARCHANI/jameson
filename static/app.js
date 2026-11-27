@@ -1,0 +1,557 @@
+// Universal Deadline Agent Web Dashboard Application
+
+document.addEventListener('DOMContentLoaded', () => {
+  if (window.lucide) {
+    window.lucide.createIcons();
+  }
+  initTabs();
+  initSimulator();
+  initModal();
+  initSettings();
+  loadAllData();
+});
+
+// ----------------- Tab Navigation -----------------
+
+function initTabs() {
+  const tabs = document.querySelectorAll('.nav-tab');
+  tabs.forEach(tab => {
+    tab.addEventListener('click', () => {
+      const target = tab.dataset.tab;
+      tabs.forEach(t => {
+        t.classList.remove('active', 'text-indigo-400', 'bg-indigo-500/10');
+        t.classList.add('text-slate-400');
+      });
+      tab.classList.add('active', 'text-indigo-400', 'bg-indigo-500/10');
+      tab.classList.remove('text-slate-400');
+
+      document.querySelectorAll('.tab-view').forEach(view => {
+        view.classList.add('hidden');
+      });
+      const activeView = document.getElementById(`view-${target}`);
+      if (activeView) activeView.classList.remove('hidden');
+
+      if (target === 'inbox') loadInbox();
+      if (target === 'tasks') loadTasks();
+      if (target === 'connectors') loadConnectors();
+      if (target === 'audit') loadAuditLogs();
+      if (target === 'settings') loadSettings();
+    });
+  });
+}
+
+// ----------------- Data Loading -----------------
+
+async function loadAllData() {
+  await Promise.all([loadStats(), loadInbox(), loadTasks(), loadConnectors()]);
+}
+
+async function loadStats() {
+  try {
+    const res = await fetch('/v1/stats');
+    if (!res.ok) return;
+    const data = await res.json();
+    document.getElementById('stat-pending').innerText = data.pending_confirmations;
+    document.getElementById('stat-open').innerText = data.open_tasks;
+    document.getElementById('stat-done').innerText = data.done_tasks;
+    document.getElementById('nav-mode-badge').innerText = data.user_mode.replace('_', ' ');
+
+    const inboxBadge = document.getElementById('tab-inbox-badge');
+    if (data.pending_confirmations > 0) {
+      inboxBadge.innerText = data.pending_confirmations;
+      inboxBadge.classList.remove('hidden');
+    } else {
+      inboxBadge.classList.add('hidden');
+    }
+
+    document.getElementById('tab-tasks-badge').innerText = data.open_tasks;
+  } catch (err) {
+    console.error('Failed to load stats:', err);
+  }
+}
+
+// ----------------- Tab 1: Review Inbox -----------------
+
+async function loadInbox() {
+  const container = document.getElementById('inbox-cards-list');
+  try {
+    const res = await fetch('/v1/confirmations');
+    const cards = await res.json();
+
+    if (!cards || cards.length === 0) {
+      container.innerHTML = `
+        <div class="text-center py-12 bg-slate-800/20 border border-slate-800/80 rounded-xl">
+          <i data-lucide="check-check" class="w-8 h-8 mx-auto text-emerald-400/60 mb-2"></i>
+          <p class="text-sm text-slate-300 font-medium">All caught up!</p>
+          <p class="text-xs text-slate-500 mt-1">No pending confirmation cards awaiting review.</p>
+        </div>
+      `;
+      if (window.lucide) window.lucide.createIcons();
+      return;
+    }
+
+    container.innerHTML = cards.map(c => {
+      const draft = c.draft || {};
+      const confScore = Math.round((draft.confidence || 0.8) * 100);
+      const confBadgeClass = confScore >= 85 ? 'badge-conf-high' : (confScore >= 50 ? 'badge-conf-mid' : 'badge-conf-low');
+      const dueStr = draft.due_datetime ? new Date(draft.due_datetime).toLocaleString() : 'Date/time not specified';
+      const ambiguitiesHtml = (draft.ambiguities && draft.ambiguities.length > 0)
+        ? `<div class="mt-2 text-xs text-amber-300/80 bg-amber-500/10 p-2 rounded border border-amber-500/20">
+             ⚠️ Ambiguity: ${draft.ambiguities.join(', ')}
+           </div>`
+        : '';
+
+      return `
+        <div class="bg-slate-800/40 border border-slate-700/60 rounded-xl p-5 hover:border-indigo-500/40 transition">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <div class="flex items-center space-x-2">
+                <span class="text-xs uppercase px-2 py-0.5 rounded font-semibold bg-indigo-500/20 text-indigo-300">${draft.type || 'deadline'}</span>
+                <span class="text-xs px-2 py-0.5 rounded font-mono font-semibold ${confBadgeClass}">${confScore}% Confidence</span>
+                <span class="text-xs text-slate-400">Action: <span class="text-slate-200 uppercase font-mono">${draft.action || 'create'}</span></span>
+              </div>
+              <h3 class="text-base font-bold text-white mt-2">${draft.title || 'Untitled Task'}</h3>
+            </div>
+            <div class="flex items-center space-x-2">
+              <button onclick="acceptConfirmation('${c.id}')" class="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold flex items-center space-x-1 transition shadow-sm shadow-emerald-600/30">
+                <i data-lucide="check" class="w-3.5 h-3.5"></i>
+                <span>Add to Calendar</span>
+              </button>
+              <button onclick="rejectConfirmation('${c.id}')" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-medium border border-slate-700 transition">
+                Ignore
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mt-4 text-xs text-slate-300 bg-slate-900/60 p-3 rounded-lg border border-slate-800/80">
+            <div>
+              <span class="text-slate-500 font-medium">Proposed Due Date:</span>
+              <p class="font-semibold text-slate-200 mt-0.5">${dueStr}</p>
+            </div>
+            <div>
+              <span class="text-slate-500 font-medium">Original Quote:</span>
+              <p class="italic text-slate-300 mt-0.5">"${draft.source_quote || draft.description || 'N/A'}"</p>
+            </div>
+          </div>
+
+          ${ambiguitiesHtml}
+        </div>
+      `;
+    }).join('');
+
+    if (window.lucide) window.lucide.createIcons();
+  } catch (err) {
+    container.innerHTML = `<p class="text-xs text-rose-400">Error loading review inbox.</p>`;
+  }
+}
+
+async function acceptConfirmation(id) {
+  try {
+    const res = await fetch(`/v1/confirmations/${id}/accept`, { method: 'POST' });
+    if (res.ok) {
+      await loadAllData();
+    }
+  } catch (err) {
+    alert('Failed to accept item');
+  }
+}
+
+async function rejectConfirmation(id) {
+  try {
+    const res = await fetch(`/v1/confirmations/${id}/reject`, { method: 'POST' });
+    if (res.ok) {
+      await loadAllData();
+    }
+  } catch (err) {
+    alert('Failed to reject item');
+  }
+}
+
+// ----------------- Tab 2: Tasks Table -----------------
+
+async function loadTasks() {
+  const statusFilter = document.getElementById('filter-task-status').value;
+  const tbody = document.getElementById('tasks-table-body');
+  try {
+    const url = statusFilter ? `/v1/tasks?status=${statusFilter}` : '/v1/tasks';
+    const res = await fetch(url);
+    const tasks = await res.json();
+
+    if (!tasks || tasks.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="6" class="text-center py-8 text-xs text-slate-500">
+            No deadlines found matching filter.
+          </td>
+        </tr>
+      `;
+      return;
+    }
+
+    tbody.innerHTML = tasks.map(t => {
+      const isDone = t.status === 'done';
+      const dueStr = t.due_at ? new Date(t.due_at).toLocaleString() : 'All-day / Unspecified';
+      const typeBadge = t.type === 'exam' 
+        ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
+        : (t.type === 'meeting' ? 'bg-amber-500/20 text-amber-300 border-amber-500/30' : 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30');
+
+      return `
+        <tr class="hover:bg-slate-800/40 transition">
+          <td class="px-4 py-3">
+            <div class="font-semibold ${isDone ? 'line-through text-slate-500' : 'text-slate-100'}">${t.title}</div>
+            <div class="text-[11px] text-slate-500 truncate max-w-xs italic">"${t.source_quote || ''}"</div>
+          </td>
+          <td class="px-4 py-3">
+            <span class="text-[10px] uppercase font-semibold px-2 py-0.5 rounded border ${typeBadge}">${t.type}</span>
+          </td>
+          <td class="px-4 py-3 text-xs text-slate-300 font-mono">
+            ${dueStr}
+          </td>
+          <td class="px-4 py-3 text-xs text-slate-400">
+            ${t.source_channel || 'Direct'}
+          </td>
+          <td class="px-4 py-3 text-xs">
+            <span class="inline-flex items-center space-x-1 text-emerald-400">
+              <i data-lucide="calendar" class="w-3.5 h-3.5"></i>
+              <span>${t.calendar_provider || 'Google'}</span>
+            </span>
+          </td>
+          <td class="px-4 py-3 text-right space-x-1">
+            ${!isDone ? `
+              <button onclick="markTaskDone('${t.id}')" title="Mark Done" class="p-1.5 text-slate-400 hover:text-emerald-400 rounded hover:bg-slate-700/50">
+                <i data-lucide="check" class="w-4 h-4"></i>
+              </button>
+              <button onclick="snoozeTask('${t.id}', 24)" title="Snooze 24h" class="p-1.5 text-slate-400 hover:text-amber-400 rounded hover:bg-slate-700/50">
+                <i data-lucide="clock-4" class="w-4 h-4"></i>
+              </button>
+            ` : `
+              <span class="text-xs text-emerald-500 font-semibold mr-2">Done</span>
+            `}
+            <button onclick="deleteTask('${t.id}')" title="Delete" class="p-1.5 text-slate-500 hover:text-rose-400 rounded hover:bg-slate-700/50">
+              <i data-lucide="trash-2" class="w-4 h-4"></i>
+            </button>
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    if (window.lucide) window.lucide.createIcons();
+  } catch (err) {
+    console.error('Failed to load tasks:', err);
+  }
+}
+
+async function markTaskDone(id) {
+  await fetch(`/v1/tasks/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status: 'done' })
+  });
+  await loadAllData();
+}
+
+async function snoozeTask(id, hours) {
+  await fetch(`/v1/tasks/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ snooze_hours: hours })
+  });
+  await loadAllData();
+}
+
+async function deleteTask(id) {
+  if (confirm('Delete this deadline?')) {
+    await fetch(`/v1/tasks/${id}`, { method: 'DELETE' });
+    await loadAllData();
+  }
+}
+
+// ----------------- Tab 3: Pipeline Simulator -----------------
+
+function initSimulator() {
+  const btnRun = document.getElementById('btn-run-sim');
+  const btnSample = document.getElementById('btn-quick-sample');
+  const samples = [
+    {
+      source: 'telegram',
+      sender: 'Prof. Rao',
+      channel: 'CS-Final-Project',
+      text: 'Final report and code repository submission deadline is next Friday 5pm.'
+    },
+    {
+      source: 'slack',
+      sender: 'Alice Eng',
+      channel: '#dev-sync',
+      text: 'Standup moved to 10:30 tomorrow instead of 9am.'
+    },
+    {
+      source: 'whatsapp',
+      sender: 'Group Admin',
+      channel: 'College Batch 2026',
+      text: 'Kal shaam 5 baje tak physics lab manual jama karo sabhi students.'
+    },
+    {
+      source: 'telegram',
+      sender: 'Friend',
+      channel: 'Memes Chat',
+      text: 'Haha yeah totally, maybe in another life I will finish by never lol'
+    }
+  ];
+  let sampleIndex = 0;
+
+  btnSample.addEventListener('click', () => {
+    const s = samples[sampleIndex % samples.length];
+    sampleIndex++;
+    document.getElementById('sim-source').value = s.source;
+    document.getElementById('sim-sender').value = s.sender;
+    document.getElementById('sim-channel').value = s.channel;
+    document.getElementById('sim-text').value = s.text;
+  });
+
+  btnRun.addEventListener('click', async () => {
+    const payload = {
+      source: document.getElementById('sim-source').value,
+      sender: document.getElementById('sim-sender').value,
+      channel: document.getElementById('sim-channel').value,
+      text: document.getElementById('sim-text').value
+    };
+
+    if (!payload.text.trim()) {
+      alert('Please enter a message text');
+      return;
+    }
+
+    btnRun.disabled = true;
+    btnRun.innerHTML = '<span>Processing...</span>';
+
+    try {
+      const res = await fetch('/v1/pipeline/simulate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      renderSimulatorOutput(data);
+    } catch (err) {
+      alert('Error running simulation: ' + err.message);
+    } finally {
+      btnRun.disabled = false;
+      btnRun.innerHTML = '<i data-lucide="play" class="w-4 h-4"></i><span>Process Through Pipeline</span>';
+      if (window.lucide) window.lucide.createIcons();
+    }
+  });
+}
+
+function renderSimulatorOutput(data) {
+  document.getElementById('sim-output-empty').classList.add('hidden');
+  const stages = document.getElementById('sim-output-stages');
+  stages.classList.remove('hidden');
+
+  // Stage 1: Normalized
+  document.getElementById('sim-stage1-content').innerText = 
+    `Source: ${data.unified_message.source} | Channel: ${data.unified_message.channel.name} | Sender: ${data.unified_message.sender.name}\nHash: ${data.unified_message.raw_hash}`;
+
+  // Stage 2: Filter
+  const s2Badge = document.getElementById('sim-stage2-badge');
+  if (data.filter.passed) {
+    s2Badge.className = 'text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300';
+    s2Badge.innerText = 'PASSED (LLM INVOKED)';
+  } else {
+    s2Badge.className = 'text-[10px] px-2 py-0.5 rounded bg-rose-500/20 text-rose-300';
+    s2Badge.innerText = 'FILTERED OUT (TOKEN SAVED)';
+  }
+  document.getElementById('sim-stage2-content').innerText = data.filter.reason;
+
+  // Stage 3: Context
+  document.getElementById('sim-stage3-content').innerText = 
+    `Reference Timestamp: ${data.context_summary.now} (${data.context_summary.weekday})\nOpen Tasks In Context: ${data.context_summary.open_tasks_count}`;
+
+  // Stage 4: AI Extraction
+  const s4Content = document.getElementById('sim-stage4-content');
+  if (data.extracted_items && data.extracted_items.length > 0) {
+    s4Content.innerText = JSON.stringify(data.extracted_items, null, 2);
+  } else {
+    s4Content.innerText = '{"items": []} (No actionable deadline found)';
+  }
+
+  // Stage 5: Decision Engine
+  const s5Badge = document.getElementById('sim-stage5-badge');
+  const s5Content = document.getElementById('sim-stage5-content');
+  if (data.decisions && data.decisions.length > 0) {
+    const d = data.decisions[0];
+    s5Badge.className = d.action === 'auto_add' ? 'text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300' : 'text-[10px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300';
+    s5Badge.innerText = d.action.toUpperCase();
+    s5Content.innerText = `Decision: ${d.action}\nReason: ${d.reason}\nConflict Detected: ${d.conflict ? 'YES (' + d.conflict_details + ')' : 'None'}`;
+  } else {
+    s5Badge.className = 'text-[10px] px-2 py-0.5 rounded bg-slate-700 text-slate-300';
+    s5Badge.innerText = 'NONE';
+    s5Content.innerText = 'No decision required (non-actionable message)';
+  }
+}
+
+// ----------------- Tab 4: Connectors -----------------
+
+async function loadConnectors() {
+  const grid = document.getElementById('connectors-grid');
+  const defaultConnectors = [
+    { type: 'telegram', name: 'Telegram Bot API', desc: 'Receives updates via webhook. Listens to class/work groups with privacy mode disabled.', icon: 'send', official: true },
+    { type: 'gmail', name: 'Gmail Push Watch', desc: 'Google OAuth2 + Pub/Sub change notifications. Parses course and assignment emails.', icon: 'mail', official: true },
+    { type: 'slack', name: 'Slack Events API', desc: 'Subscribes to message.channels and file_shared events in work workspaces.', icon: 'hash', official: true },
+    { type: 'whatsapp', name: 'WhatsApp Bridge', desc: 'Forwards, chat export upload, and Cloud API webhook receiver.', icon: 'message-circle', official: false },
+    { type: 'ingest', name: 'Universal Share & Ingest', desc: 'Zero-setup fallback endpoint. Ingest text, files, and calendar attachments directly.', icon: 'share-2', official: true }
+  ];
+
+  grid.innerHTML = defaultConnectors.map(c => `
+    <div class="bg-slate-800/40 border border-slate-700/60 rounded-xl p-5 flex flex-col justify-between">
+      <div>
+        <div class="flex items-center justify-between mb-3">
+          <div class="flex items-center space-x-2">
+            <div class="w-8 h-8 rounded-lg bg-indigo-500/10 flex items-center justify-center text-indigo-400">
+              <i data-lucide="${c.icon}" class="w-4 h-4"></i>
+            </div>
+            <h3 class="text-sm font-bold text-white">${c.name}</h3>
+          </div>
+          <span class="text-[10px] uppercase font-semibold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Active</span>
+        </div>
+        <p class="text-xs text-slate-400 leading-relaxed mb-4">${c.desc}</p>
+      </div>
+
+      <div class="pt-3 border-t border-slate-800/80 text-[11px] font-mono text-slate-500 truncate">
+        Webhook: <span class="text-slate-400">/webhooks/${c.type}</span>
+      </div>
+    </div>
+  `).join('');
+
+  if (window.lucide) window.lucide.createIcons();
+}
+
+// ----------------- Tab 5: Audit Log -----------------
+
+async function loadAuditLogs() {
+  const container = document.getElementById('audit-list');
+  try {
+    const res = await fetch('/v1/audit-logs?limit=30');
+    const logs = await res.json();
+
+    if (!logs || logs.length === 0) {
+      container.innerHTML = `<div class="text-slate-500 text-center py-6">No audit records yet.</div>`;
+      return;
+    }
+
+    container.innerHTML = logs.map(l => {
+      const timeStr = l.timestamp ? new Date(l.timestamp).toLocaleTimeString() : '';
+      return `
+        <div class="flex items-start space-x-3 p-2 rounded hover:bg-slate-800/50">
+          <span class="text-slate-500 text-[11px] shrink-0 font-mono">${timeStr}</span>
+          <span class="text-indigo-400 font-semibold shrink-0 uppercase text-[11px]">${l.event}</span>
+          <span class="text-slate-300 text-[11px] truncate">${JSON.stringify(l.details)}</span>
+        </div>
+      `;
+    }).join('');
+  } catch (err) {
+    container.innerHTML = `<p class="text-rose-400">Error loading audit logs.</p>`;
+  }
+}
+
+// ----------------- Tab 6: Settings -----------------
+
+async function loadSettings() {
+  try {
+    const res = await fetch('/v1/settings');
+    const data = await res.json();
+    document.getElementById('setting-mode').value = data.mode || 'ask_first';
+    document.getElementById('setting-timezone').value = data.timezone || 'Asia/Kolkata';
+    document.getElementById('setting-locale').value = data.locale || 'en_IN';
+    document.getElementById('setting-quiet-start').value = data.quiet_hours_start || '22:00';
+    document.getElementById('setting-quiet-end').value = data.quiet_hours_end || '08:00';
+  } catch (err) {
+    console.error('Failed to load settings:', err);
+  }
+}
+
+function initSettings() {
+  document.getElementById('btn-save-settings').addEventListener('click', async () => {
+    const payload = {
+      mode: document.getElementById('setting-mode').value,
+      timezone: document.getElementById('setting-timezone').value,
+      locale: document.getElementById('setting-locale').value,
+      quiet_hours_start: document.getElementById('setting-quiet-start').value,
+      quiet_hours_end: document.getElementById('setting-quiet-end').value
+    };
+
+    try {
+      const res = await fetch('/v1/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) {
+        alert('Settings saved successfully!');
+        await loadStats();
+      }
+    } catch (err) {
+      alert('Error saving settings: ' + err.message);
+    }
+  });
+
+  document.getElementById('btn-delete-all-data').addEventListener('click', async () => {
+    if (confirm('CRITICAL ACTION: This will erase all tasks, messages, tokens, and audit logs per privacy policies. Proceed?')) {
+      const res = await fetch('/v1/me/data', { method: 'DELETE' });
+      if (res.ok) {
+        alert('All data has been completely erased.');
+        await loadAllData();
+      }
+    }
+  });
+
+  document.getElementById('btn-copy-ics').addEventListener('click', () => {
+    const icsUrl = `${window.location.origin}/v1/calendar/feed.ics`;
+    navigator.clipboard.writeText(icsUrl).then(() => {
+      alert(`Calendar Feed URL copied!\n\n${icsUrl}\n\nAdd this URL in Google Calendar or Apple Calendar as an external calendar subscription.`);
+    });
+  });
+
+  document.getElementById('btn-refresh-inbox').addEventListener('click', loadInbox);
+  document.getElementById('btn-refresh-audit').addEventListener('click', loadAuditLogs);
+  document.getElementById('filter-task-status').addEventListener('change', loadTasks);
+}
+
+// ----------------- Quick Add Modal -----------------
+
+function initModal() {
+  const modal = document.getElementById('modal-quick-task');
+  const btnOpen = document.getElementById('btn-quick-ingest');
+  const closes = document.querySelectorAll('.modal-close');
+  const btnSubmit = document.getElementById('modal-btn-submit');
+
+  btnOpen.addEventListener('click', () => modal.classList.remove('hidden'));
+  closes.forEach(c => c.addEventListener('click', () => modal.classList.add('hidden')));
+
+  btnSubmit.addEventListener('click', async () => {
+    const title = document.getElementById('modal-title').value.trim();
+    const due = document.getElementById('modal-due').value;
+    const type = document.getElementById('modal-type').value;
+
+    if (!title) {
+      alert('Please enter a task title');
+      return;
+    }
+
+    try {
+      await fetch('/v1/tasks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: title,
+          due_at: due ? new Date(due).toISOString() : null,
+          type: type
+        })
+      });
+      modal.classList.add('hidden');
+      document.getElementById('modal-title').value = '';
+      await loadAllData();
+    } catch (err) {
+      alert('Error creating task: ' + err.message);
+    }
+  });
+}

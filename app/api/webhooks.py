@@ -1,23 +1,16 @@
-from fastapi import APIRouter, Request, Header, HTTPException, Depends
+from fastapi import APIRouter, Request, HTTPException, Depends
 from sqlalchemy.orm import Session
-from typing import Optional, Dict, Any
 
 from app.models.database import get_db
-from app.models.entities import User, MessageModel, TaskModel
+from app.models.entities import User, ConnectorModel
 from app.connectors import get_connector
-from app.pipeline.filter import should_process_message
-from app.pipeline.context import build_extraction_context
-from app.ai.extractor import AIExtractor
-from app.decision.engine import DecisionEngine
-from app.calendar.google import GoogleCalendarProvider
-from app.reminders.ladder import schedule_reminders_for_task
-from app.core.logging import logger
+from app.connectors.telegram_commands import handle_telegram_update
+from app.pipeline.queue import enqueue_message, process_queued_jobs
+from app.core.security import decrypt_token
+from app.core.config import settings
 
 router = APIRouter(prefix="/webhooks", tags=["Webhooks"])
 
-extractor = AIExtractor()
-decision_engine = DecisionEngine()
-gcal_provider = GoogleCalendarProvider()
 
 @router.post("/{connector_type}")
 async def handle_connector_webhook(
@@ -25,90 +18,51 @@ async def handle_connector_webhook(
     request: Request,
     db: Session = Depends(get_db)
 ):
-    """Inbound webhook entry point for all connectors (PDF Section 15 & 4.1)."""
+    """Inbound webhook entry point for all connectors (PDF Section 7 & 15)."""
     headers = dict(request.headers)
     try:
         payload = await request.json()
     except Exception:
         payload = {}
 
-    connector = get_connector(connector_type)
-    events = connector.handle_webhook(payload, headers)
+    # Slack URL Verification challenge (real Slack Events API requirement)
+    if connector_type == "slack" and payload.get("type") == "url_verification":
+        return {"challenge": payload.get("challenge", "")}
 
     user = db.query(User).filter_by(id="default-user").first()
     if not user:
         raise HTTPException(status_code=404, detail="Default user not found")
 
-    processed_results = []
+    connector = get_connector(connector_type)
+    events = connector.handle_webhook(payload, headers)
+
+    # Resolve Telegram bot token if applicable
+    bot_token = settings.TELEGRAM_BOT_TOKEN
+    if connector_type == "telegram":
+        conn = db.query(ConnectorModel).filter_by(user_id=user.id, type="telegram", status="active").first()
+        if conn and conn.encrypted_tokens:
+            bot_token = decrypt_token(conn.encrypted_tokens) or bot_token
+
+    enqueued_ids = []
+    commands_handled = 0
 
     for raw_event in events:
-        # 1. Normalize
+        if connector_type == "telegram":
+            if handle_telegram_update(db, raw_event, user, bot_token):
+                commands_handled += 1
+                continue
+
         unified_msg = connector.to_unified(raw_event, user_id=user.id)
+        job = enqueue_message(db, unified_msg)
+        if job:
+            enqueued_ids.append(job.id)
 
-        # Record message record
-        msg_record = MessageModel(
-            id=unified_msg.id,
-            connector_id=unified_msg.connector_id,
-            channel_id=unified_msg.channel.id,
-            channel_name=unified_msg.channel.name,
-            sender=unified_msg.sender.name,
-            text_hash=unified_msg.raw_hash,
-            raw_ref=unified_msg.text,
-            status="pending"
-        )
-        db.add(msg_record)
-        db.commit()
+    # Process immediately in-process or let background worker handle retries
+    processed_now = process_queued_jobs(db, batch_size=len(enqueued_ids) or 1)
 
-        # 2. Pre-filter
-        pass_filter, filter_reason = should_process_message(unified_msg)
-        if not pass_filter:
-            msg_record.status = "filtered_out"
-            db.commit()
-            processed_results.append({
-                "message_id": unified_msg.id,
-                "status": "filtered_out",
-                "reason": filter_reason
-            })
-            continue
-
-        # 3. Context builder
-        context_data = build_extraction_context(db, unified_msg, user_tz_str=user.timezone)
-
-        # 4. AI extraction
-        extracted_items = extractor.extract_deadlines(db, unified_msg, context_data)
-
-        # 5. Deterministic Decision Engine
-        for item in extracted_items:
-            decision = decision_engine.process_item(db, item, unified_msg, user)
-            
-            # If auto_add or update_existing, sync calendar and schedule reminders automatically
-            if decision.action in ("auto_add", "update_existing") and decision.target_task_id:
-                task = db.query(TaskModel).filter_by(id=decision.target_task_id).first()
-                if task:
-                    if not task.calendar_event_id:
-                        event_id = gcal_provider.create_event(task)
-                        task.calendar_provider = "google"
-                        task.calendar_event_id = event_id
-                    else:
-                        gcal_provider.update_event(task.calendar_event_id, task)
-                    db.commit()
-                    schedule_reminders_for_task(db, task, user)
-
-            elif decision.action == "cancel_existing" and decision.target_task_id:
-                task = db.query(TaskModel).filter_by(id=decision.target_task_id).first()
-                if task and task.calendar_event_id:
-                    gcal_provider.delete_event(task.calendar_event_id)
-                db.commit()
-
-            processed_results.append({
-                "message_id": unified_msg.id,
-                "title": item.title,
-                "decision": decision.action,
-                "reason": decision.reason,
-                "due_at": item.due_datetime
-            })
-
-        msg_record.status = "processed"
-        db.commit()
-
-    return {"status": "ok", "processed": processed_results}
+    return {
+        "status": "ok",
+        "enqueued_jobs": enqueued_ids,
+        "commands_handled": commands_handled,
+        "processed_now": processed_now
+    }

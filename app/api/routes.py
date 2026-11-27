@@ -2,13 +2,13 @@ import json
 import uuid
 from datetime import datetime, timedelta
 from typing import List, Optional, Dict, Any
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, UploadFile, File
 from sqlalchemy.orm import Session
 
 from app.models.database import get_db
 from app.models.entities import (
     User, ConnectorModel, ChannelModel, TaskModel, TaskHistory,
-    ReminderModel, PendingConfirmation, AuditLog, MessageModel
+    ReminderModel, PendingConfirmation, AuditLog, MessageModel, JobQueue
 )
 from app.models.schemas import (
     TaskResponse, TaskCreate, TaskUpdate, ConfirmationCardResponse,
@@ -507,6 +507,73 @@ async def universal_ingest(payload: Dict[str, Any], db: Session = Depends(get_db
         "message_id": unified_msg.id,
         "items_found": len(items),
         "decisions": decisions
+    }
+
+@router.post("/ingest/file")
+async def ingest_file_upload(file: UploadFile = File(...), db: Session = Depends(get_db)):
+    """Upload PDF, ICS, TXT, or CSV file for direct deadline extraction (PDF Section 8.1)."""
+    from app.pipeline.files import extract_text_from_file
+    from app.models.schemas import AttachmentSchema
+    from app.pipeline.normalize import normalize_raw_event
+
+    user = db.query(User).filter_by(id="default-user").first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    content = await file.read()
+    if len(content) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="File exceeds 10MB limit")
+
+    extracted_text, direct_ics = extract_text_from_file(file.filename or "upload.txt", content)
+
+    # If ICS file parsed directly, bypass LLM (PDF Section 8.1)
+    if direct_ics:
+        item = ExtractedItem(**direct_ics)
+        unified_msg = normalize_raw_event("ingest", {"text": extracted_text, "channel_name": f"File: {file.filename}"}, user_id=user.id)
+        dec = decision_engine.process_item(db, item, unified_msg, user)
+        if dec.action == "auto_add" and dec.target_task_id:
+            t = db.query(TaskModel).filter_by(id=dec.target_task_id).first()
+            if t:
+                t.calendar_event_id = gcal_provider.create_event(t)
+                t.calendar_provider = "google"
+                db.commit()
+                schedule_reminders_for_task(db, t, user)
+        return {"status": "processed_ics_direct", "filename": file.filename, "decision": dec.action, "title": item.title}
+
+    # Otherwise pass extracted text through standard AI extraction pipeline
+    unified_msg = normalize_raw_event(
+        source="ingest",
+        raw_payload={
+            "text": extracted_text[:4000],
+            "channel_name": f"File: {file.filename}",
+            "attachments": [{"type": "file", "name": file.filename or "upload", "extracted_text": extracted_text[:4000]}]
+        },
+        user_id=user.id
+    )
+    context_data = build_extraction_context(db, unified_msg, user_tz_str=user.timezone)
+    items = extractor.extract_deadlines(db, unified_msg, context_data)
+    decisions = []
+    for item in items:
+        dec = decision_engine.process_item(db, item, unified_msg, user)
+        if dec.action in ("auto_add", "update_existing") and dec.target_task_id:
+            t = db.query(TaskModel).filter_by(id=dec.target_task_id).first()
+            if t:
+                t.calendar_event_id = gcal_provider.create_event(t)
+                t.calendar_provider = "google"
+                db.commit()
+                schedule_reminders_for_task(db, t, user)
+        decisions.append({"action": dec.action, "title": item.title, "due_at": item.due_datetime})
+
+    return {"status": "processed_file", "filename": file.filename, "items_found": len(items), "decisions": decisions}
+
+@router.get("/queue/status")
+def get_queue_status(db: Session = Depends(get_db)):
+    """Inspect durable queue & dead-letter queue metrics (PDF Section 7 & 18.3)."""
+    return {
+        "pending": db.query(JobQueue).filter_by(status="pending").count(),
+        "processing": db.query(JobQueue).filter_by(status="processing").count(),
+        "completed": db.query(JobQueue).filter_by(status="completed").count(),
+        "dead_letter": db.query(JobQueue).filter_by(status="dead_letter").count()
     }
 
 # ----------------- Pipeline Simulator (Interactive Inspection) -----------------

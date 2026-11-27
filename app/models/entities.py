@@ -18,7 +18,8 @@ class User(Base):
     locale = Column(String(32), default="en_IN", nullable=False)
     quiet_hours_start = Column(String(8), default="22:00")
     quiet_hours_end = Column(String(8), default="08:00")
-    mode = Column(String(32), default="ask_first")  # autopilot | ask_first | digest
+    mode = Column(String(32), default="autopilot")  # autopilot | ask_first | digest
+    telegram_chat_id = Column(String(64), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     connectors = relationship("ConnectorModel", back_populates="user", cascade="all, delete-orphan")
@@ -214,3 +215,21 @@ class PromptRun(Base):
     latency_ms = Column(Integer, default=0)
     output_json = Column(Text, default="{}")
     ts = Column(DateTime, default=datetime.utcnow)
+
+
+class JobQueue(Base):
+    """Durable ingestion job queue with retries and dead-letter support (PDF Section 7)."""
+    __tablename__ = "job_queue"
+
+    id = Column(String(64), primary_key=True, default=generate_uuid)
+    message_id = Column(String(64), nullable=False, index=True)
+    user_id = Column(String(64), nullable=False)
+    payload_json = Column(Text, nullable=False)
+    status = Column(String(32), default="pending", index=True)  # pending | processing | completed | dead_letter
+    attempts = Column(Integer, default=0)
+    max_attempts = Column(Integer, default=3)
+    next_retry_at = Column(DateTime, default=datetime.utcnow, index=True)
+    last_error = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+

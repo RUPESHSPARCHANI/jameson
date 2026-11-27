@@ -8,12 +8,15 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
 from app.core.logging import logger
+from app.core.security import decrypt_token
 from app.models.database import init_db, SessionLocal
 from app.api.routes import router as api_router
 from app.api.webhooks import router as webhooks_router
 from app.reminders.scheduler import ReminderScheduler
+from app.pipeline.queue import enqueue_message, process_queued_jobs
 
 scheduler = ReminderScheduler()
+
 
 async def background_reminder_worker():
     """Background task polling for due reminders every 60 seconds (PDF Section 12.1)."""
@@ -28,23 +31,29 @@ async def background_reminder_worker():
             logger.error(f"Error in background reminder worker: {e}")
         await asyncio.sleep(60)
 
+
+async def background_queue_worker():
+    """Background worker draining durable job queue with retries & DLQ (PDF Section 7)."""
+    while True:
+        try:
+            db = SessionLocal()
+            try:
+                process_queued_jobs(db, batch_size=10)
+            finally:
+                db.close()
+        except Exception as e:
+            logger.error(f"Error in background queue worker: {e}")
+        await asyncio.sleep(2)
+
+
 async def background_telegram_polling_worker():
-    """Poll Telegram updates if a Telegram bot token is configured (PDF Section 5.1 & 5.3)."""
+    """Poll Telegram updates if a Telegram bot token is configured (PDF Section 5.1 & 14.2)."""
     offset = None
     from app.connectors.telegram import TelegramConnector
-    from app.core.security import decrypt_token
-    from app.pipeline.filter import should_process_message
-    from app.pipeline.context import build_extraction_context
-    from app.ai.extractor import AIExtractor
-    from app.decision.engine import DecisionEngine
-    from app.calendar.google import GoogleCalendarProvider
-    from app.reminders.ladder import schedule_reminders_for_task
-    from app.models.entities import User, ConnectorModel, TaskModel
+    from app.connectors.telegram_commands import handle_telegram_update
+    from app.models.entities import User, ConnectorModel
 
     tc = TelegramConnector()
-    extractor = AIExtractor()
-    decision_engine = DecisionEngine()
-    gcal = GoogleCalendarProvider()
 
     while True:
         try:
@@ -52,49 +61,65 @@ async def background_telegram_polling_worker():
             try:
                 user = db.query(User).filter_by(id="default-user").first()
                 conn = db.query(ConnectorModel).filter_by(user_id=user.id, type="telegram", status="active").first() if user else None
-                if conn and conn.encrypted_tokens:
-                    token = decrypt_token(conn.encrypted_tokens)
-                    if token:
-                        updates, next_offset = tc.poll(token, offset)
-                        offset = next_offset
-                        for upd in updates:
-                            unified_msg = tc.to_unified(upd, user_id=user.id)
-                            pass_filter, _ = should_process_message(unified_msg)
-                            if pass_filter:
-                                ctx = build_extraction_context(db, unified_msg, user_tz_str=user.timezone)
-                                items = extractor.extract_deadlines(db, unified_msg, ctx)
-                                for item in items:
-                                    dec = decision_engine.process_item(db, item, unified_msg, user)
-                                    if dec.action == "auto_add" and dec.target_task_id:
-                                        t = db.query(TaskModel).filter_by(id=dec.target_task_id).first()
-                                        if t:
-                                            eid = gcal.create_event(t)
-                                            t.calendar_provider = "google"
-                                            t.calendar_event_id = eid
-                                            db.commit()
-                                            schedule_reminders_for_task(db, t, user)
+                token = decrypt_token(conn.encrypted_tokens) if (conn and conn.encrypted_tokens) else settings.TELEGRAM_BOT_TOKEN
+                if token and user:
+                    updates, next_offset = tc.poll(token, offset)
+                    offset = next_offset
+                    for upd in updates:
+                        if handle_telegram_update(db, upd, user, token):
+                            continue
+                        unified_msg = tc.to_unified(upd, user_id=user.id)
+                        enqueue_message(db, unified_msg)
             finally:
                 db.close()
         except Exception as e:
             logger.debug(f"Telegram polling check: {e}")
         await asyncio.sleep(4)
 
+
+async def background_gmail_polling_worker():
+    """Poll Gmail IMAP unread messages if configured (PDF Section 5.2)."""
+    from app.connectors.gmail_poller import poll_gmail_unread
+    from app.pipeline.normalize import normalize_raw_event
+    from app.models.entities import User
+
+    while True:
+        try:
+            if settings.GMAIL_IMAP_USER and settings.GMAIL_IMAP_APP_PASSWORD:
+                emails = poll_gmail_unread()
+                if emails:
+                    db = SessionLocal()
+                    try:
+                        user = db.query(User).filter_by(id="default-user").first()
+                        if user:
+                            for em in emails:
+                                unified_msg = normalize_raw_event("gmail", em, user_id=user.id, connector_id="gmail-imap")
+                                enqueue_message(db, unified_msg)
+                    finally:
+                        db.close()
+        except Exception as e:
+            logger.debug(f"Gmail polling check: {e}")
+        await asyncio.sleep(30)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup
     logger.info("Initializing Universal Deadline Agent database...")
     init_db()
-    
-    # Start background scheduler task
+
     reminder_task = asyncio.create_task(background_reminder_worker())
+    queue_task = asyncio.create_task(background_queue_worker())
     telegram_task = asyncio.create_task(background_telegram_polling_worker())
-    logger.info("Universal Deadline Agent started successfully.")
-    
+    gmail_task = asyncio.create_task(background_gmail_polling_worker())
+    logger.info("Universal Deadline Agent started successfully (all autonomous workers active).")
+
     yield
-    
-    # Shutdown
+
     reminder_task.cancel()
+    queue_task.cancel()
     telegram_task.cancel()
+    gmail_task.cancel()
+
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -111,11 +136,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Include API and Webhooks
 app.include_router(api_router)
 app.include_router(webhooks_router)
 
-# Health endpoint
+
 @app.get("/health")
 def health_check():
     return {
@@ -125,7 +149,7 @@ def health_check():
         "environment": settings.ENVIRONMENT
     }
 
-# Mount static files for modern web dashboard
+
 static_dir = Path(__file__).resolve().parent.parent / "static"
 if static_dir.exists():
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
@@ -135,4 +159,4 @@ if static_dir.exists():
         index_file = static_dir / "index.html"
         if index_file.exists():
             return FileResponse(index_file)
-        return {"message": "Universal Deadline Agent API running. Static dashboard not yet created."}
+        return {"message": "Universal Deadline Agent API running."}

@@ -1,21 +1,28 @@
-import time
 from datetime import datetime, timedelta
 from typing import List, Optional
 from sqlalchemy.orm import Session
 
 from app.core.logging import logger
-from app.models.entities import ReminderModel, TaskModel, User
+from app.core.security import decrypt_token
+from app.core.config import settings
+from app.models.entities import ReminderModel, TaskModel, User, ConnectorModel
 from app.reminders.notifiers import TelegramNotifier, EmailNotifier, InAppNotifier
 
 class ReminderScheduler:
     """
     Background reminder scheduler (PDF Section 12.1 & 18.1).
-    Polls reminders table, dispatches notifications, handles quiet hours and escalations.
+    Polls reminders table, dispatches notifications through configured channels, handles retries.
     """
     def __init__(self):
         self.telegram = TelegramNotifier()
         self.email = EmailNotifier()
         self.in_app = InAppNotifier()
+
+    def _get_telegram_creds(self, db: Session, user: User) -> tuple[str, str]:
+        conn = db.query(ConnectorModel).filter_by(user_id=user.id, type="telegram", status="active").first()
+        token = decrypt_token(conn.encrypted_tokens) if (conn and conn.encrypted_tokens) else settings.TELEGRAM_BOT_TOKEN
+        chat_id = user.telegram_chat_id or settings.TELEGRAM_CHAT_ID
+        return token, chat_id
 
     def poll_and_dispatch_due_reminders(self, db: Session) -> int:
         """
@@ -36,17 +43,20 @@ class ReminderScheduler:
         for rem in due_reminders:
             task = db.query(TaskModel).filter(TaskModel.id == rem.task_id).first()
             if not task or task.status != "open":
-                rem.status = "acked"  # Task closed or cancelled
+                rem.status = "acked"
                 continue
 
-            is_overdue = task.due_at and (task.due_at < now)
-            
-            # Select channel
+            user = db.query(User).filter_by(id=task.user_id).first()
+            is_overdue = bool(task.due_at and (task.due_at < now))
+
             success = False
-            if rem.channel == "telegram":
-                success = self.telegram.send_reminder(task, is_overdue=is_overdue)
-            elif rem.channel == "email":
-                success = self.email.send_reminder(task, is_overdue=is_overdue)
+            if rem.channel == "telegram" and user:
+                bot_token, chat_id = self._get_telegram_creds(db, user)
+                success = self.telegram.send_reminder(
+                    task, is_overdue=is_overdue, bot_token=bot_token, chat_id=chat_id
+                )
+            elif rem.channel == "email" and user:
+                success = self.email.send_reminder(task, is_overdue=is_overdue, user_email=user.email)
             else:
                 success = self.in_app.send_reminder(task, is_overdue=is_overdue)
 
@@ -71,7 +81,7 @@ class ReminderScheduler:
         """
         now = datetime.utcnow()
         horizon = now + timedelta(days=3)
-        
+
         upcoming_tasks = (
             db.query(TaskModel)
             .filter(
@@ -84,5 +94,8 @@ class ReminderScheduler:
             .all()
         )
 
+        bot_token, chat_id = self._get_telegram_creds(db, user)
+        if bot_token and chat_id:
+            self.telegram.send_digest(user.email, "Daily Deadline Digest", upcoming_tasks, bot_token=bot_token, chat_id=chat_id)
         self.email.send_digest(user.email, "Daily Deadline Digest", upcoming_tasks)
         return upcoming_tasks

@@ -160,18 +160,21 @@ class LocalSmartExtractor(BaseLLMProvider):
 
 
 class GeminiProvider(BaseLLMProvider):
-    """Google Gemini API Provider with structured JSON output."""
-    def __init__(self, api_key: str, model: str = "gemini-1.5-flash"):
+    """Google Gemini API Provider with system_instruction separation & structured JSON output."""
+    def __init__(self, api_key: str, model: str = "gemini-2.5-flash"):
         self.api_key = api_key
         self.model = model
 
     def extract(self, system_prompt: str, user_prompt: str) -> Dict[str, Any]:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent?key={self.api_key}"
         payload = {
+            "system_instruction": {
+                "parts": [{"text": system_prompt}]
+            },
             "contents": [
                 {
                     "role": "user",
-                    "parts": [{"text": f"{system_prompt}\n\n{user_prompt}"}]
+                    "parts": [{"text": user_prompt}]
                 }
             ],
             "generationConfig": {

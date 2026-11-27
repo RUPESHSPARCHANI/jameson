@@ -13,6 +13,56 @@ class TelegramConnector(BaseConnector):
         self.bot_token = bot_token or settings.TELEGRAM_BOT_TOKEN
         self.secret_token = secret_token or settings.TELEGRAM_WEBHOOK_SECRET
 
+    def test_connection(self, token: Optional[str] = None) -> Dict[str, Any]:
+        """Test real connectivity with Telegram Bot API (getMe)."""
+        tok = token or self.bot_token
+        if not tok:
+            return {"ok": False, "error": "No bot token configured"}
+        try:
+            import httpx
+            with httpx.Client(timeout=10.0) as client:
+                res = client.get(f"https://api.telegram.org/bot{tok}/getMe")
+                data = res.json()
+                if data.get("ok"):
+                    bot_info = data["result"]
+                    return {
+                        "ok": True,
+                        "bot_name": bot_info.get("first_name"),
+                        "bot_username": bot_info.get("username")
+                    }
+                return {"ok": False, "error": data.get("description", "Invalid bot token")}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    def poll(self, token: Optional[str] = None, offset: Optional[int] = None) -> tuple[List[Dict[str, Any]], Optional[int]]:
+        """
+        Poll updates from Telegram Bot API directly (PDF Section 5.1 & 5.3).
+        Enables 100% real local testing without needing a public HTTPS webhook/ngrok.
+        """
+        tok = token or self.bot_token
+        if not tok:
+            return [], offset
+
+        try:
+            import httpx
+            params = {"timeout": 2}
+            if offset is not None:
+                params["offset"] = offset
+
+            with httpx.Client(timeout=10.0) as client:
+                res = client.get(f"https://api.telegram.org/bot{tok}/getUpdates", params=params)
+                if res.status_code == 200:
+                    data = res.json()
+                    if data.get("ok"):
+                        updates = data.get("result", [])
+                        next_offset = offset
+                        if updates:
+                            next_offset = updates[-1]["update_id"] + 1
+                        return updates, next_offset
+        except Exception:
+            pass
+        return [], offset
+
     def handle_webhook(self, payload: Dict[str, Any], headers: Optional[Dict[str, str]] = None) -> List[Dict[str, Any]]:
         # Verify secret token if present
         if headers and self.secret_token:

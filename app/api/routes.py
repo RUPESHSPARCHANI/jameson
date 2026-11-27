@@ -68,9 +68,116 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
 
 @router.get("/connectors")
 def list_connectors(db: Session = Depends(get_db)):
+    """List connectors and their genuine connection/credential status (PDF Section 5.4 & 15)."""
     user = db.query(User).filter_by(id="default-user").first()
-    connectors = db.query(ConnectorModel).filter(ConnectorModel.user_id == user.id).all()
-    return connectors
+    db_conns = {c.type: c for c in db.query(ConnectorModel).filter(ConnectorModel.user_id == user.id).all()}
+    
+    supported = [
+        {
+            "type": "telegram",
+            "name": "Telegram Bot API",
+            "desc": "Official Bot API. Listens to chat groups or private DMs. Enter your Bot Token from @BotFather to connect.",
+            "icon": "send",
+            "official": True,
+            "auth_type": "bot_token"
+        },
+        {
+            "type": "gmail",
+            "name": "Gmail Push Watch",
+            "desc": "Official Gmail API with OAuth2 and Pub/Sub push watch for course & assignment emails.",
+            "icon": "mail",
+            "official": True,
+            "auth_type": "oauth"
+        },
+        {
+            "type": "slack",
+            "name": "Slack Events API",
+            "desc": "Subscribes to message.channels and file_shared events in work workspaces.",
+            "icon": "hash",
+            "official": True,
+            "auth_type": "bot_token"
+        },
+        {
+            "type": "whatsapp",
+            "name": "WhatsApp Bridge",
+            "desc": "Receives chat export uploads, forwarded messages, or WhatsApp Business Cloud API webhooks.",
+            "icon": "message-circle",
+            "official": False,
+            "auth_type": "webhook_secret"
+        },
+        {
+            "type": "ingest",
+            "name": "Universal Share & Ingest",
+            "desc": "Built-in private HTTP endpoint. Ready out-of-the-box with zero setup required.",
+            "icon": "share-2",
+            "official": True,
+            "auth_type": "built_in"
+        }
+    ]
+    
+    results = []
+    for s in supported:
+        c_type = s["type"]
+        if c_type in db_conns:
+            model = db_conns[c_type]
+            results.append({
+                **s,
+                "id": model.id,
+                "status": model.status,
+                "is_configured": True,
+                "last_health_at": model.last_health_at.isoformat() if model.last_health_at else None
+            })
+        elif c_type == "ingest":
+            results.append({
+                **s,
+                "id": "ingest-default",
+                "status": "active",
+                "is_configured": True
+            })
+        else:
+            results.append({
+                **s,
+                "id": None,
+                "status": "not_configured",
+                "is_configured": False
+            })
+    return results
+
+@router.post("/connectors/{connector_type}/configure")
+def configure_connector(connector_type: str, payload: Dict[str, Any], db: Session = Depends(get_db)):
+    """Authenticate and save genuine API credentials for a source connector (PDF Section 5.4)."""
+    user = db.query(User).filter_by(id="default-user").first()
+    token = payload.get("token", "").strip()
+    
+    extra_info = {}
+    if connector_type == "telegram" and token:
+        from app.connectors.telegram import TelegramConnector
+        tc = TelegramConnector()
+        test_res = tc.test_connection(token)
+        if not test_res.get("ok"):
+            raise HTTPException(status_code=400, detail=f"Telegram validation failed: {test_res.get('error')}")
+        extra_info["bot_username"] = test_res.get("bot_username")
+        extra_info["bot_name"] = test_res.get("bot_name")
+
+    conn = db.query(ConnectorModel).filter_by(user_id=user.id, type=connector_type).first()
+    if not conn:
+        conn = ConnectorModel(
+            id=str(uuid.uuid4()),
+            user_id=user.id,
+            type=connector_type,
+            name=payload.get("name") or f"{connector_type.capitalize()} Connector",
+            status="active",
+            encrypted_tokens=encrypt_token(token),
+            scopes=payload.get("scopes", "read,webhook")
+        )
+        db.add(conn)
+    else:
+        conn.encrypted_tokens = encrypt_token(token)
+        conn.status = "active"
+        conn.last_health_at = datetime.utcnow()
+    
+    db.commit()
+    return {"status": "connected", "type": connector_type, **extra_info}
 
 @router.post("/connectors")
 def create_connector(payload: ConnectorCreate, db: Session = Depends(get_db)):

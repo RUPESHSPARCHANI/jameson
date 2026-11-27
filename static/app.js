@@ -7,6 +7,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initTabs();
   initSimulator();
   initModal();
+  initConnectorModal();
   initSettings();
   loadAllData();
 });
@@ -460,36 +461,164 @@ function renderSimulatorOutput(data) {
 
 async function loadConnectors() {
   const grid = document.getElementById('connectors-grid');
-  const defaultConnectors = [
-    { type: 'telegram', name: 'Telegram Bot API', desc: 'Receives updates via webhook. Listens to class/work groups with privacy mode disabled.', icon: 'send', official: true },
-    { type: 'gmail', name: 'Gmail Push Watch', desc: 'Google OAuth2 + Pub/Sub change notifications. Parses course and assignment emails.', icon: 'mail', official: true },
-    { type: 'slack', name: 'Slack Events API', desc: 'Subscribes to message.channels and file_shared events in work workspaces.', icon: 'hash', official: true },
-    { type: 'whatsapp', name: 'WhatsApp Bridge', desc: 'Forwards, chat export upload, and Cloud API webhook receiver.', icon: 'message-circle', official: false },
-    { type: 'ingest', name: 'Universal Share & Ingest', desc: 'Zero-setup fallback endpoint. Ingest text, files, and calendar attachments directly.', icon: 'share-2', official: true }
-  ];
+  try {
+    const res = await fetch('/v1/connectors');
+    const connectors = await res.json();
 
-  grid.innerHTML = defaultConnectors.map(c => `
-    <div class="bg-slate-800/40 border border-slate-700/60 rounded-xl p-5 flex flex-col justify-between">
-      <div>
-        <div class="flex items-center justify-between mb-3">
-          <div class="flex items-center space-x-2">
-            <div class="w-8 h-8 rounded-lg bg-indigo-500/10 flex items-center justify-center text-indigo-400">
-              <i data-lucide="${c.icon}" class="w-4 h-4"></i>
+    grid.innerHTML = connectors.map(c => {
+      const isConfigured = c.is_configured;
+      const statusBadge = isConfigured
+        ? '<span class="text-[10px] uppercase font-semibold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center space-x-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span><span>Connected</span></span>'
+        : '<span class="text-[10px] uppercase font-semibold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">Needs Setup</span>';
+
+      const actionBtn = isConfigured && c.type !== 'ingest'
+        ? `<button onclick="openConfigureModal('${c.type}', '${c.name}')" class="text-xs text-indigo-400 hover:text-indigo-300 underline font-medium">Reconfigure</button>`
+        : (c.type !== 'ingest'
+            ? `<button onclick="openConfigureModal('${c.type}', '${c.name}')" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold shadow-sm transition flex items-center space-x-1"><span>Connect Account</span></button>`
+            : `<span class="text-[11px] text-emerald-400 font-medium">Ready (Zero-setup)</span>`);
+
+      return `
+        <div class="bg-slate-800/40 border ${isConfigured ? 'border-slate-700/60' : 'border-amber-500/20'} rounded-xl p-5 flex flex-col justify-between hover:border-indigo-500/40 transition">
+          <div>
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center space-x-2">
+                <div class="w-8 h-8 rounded-lg bg-indigo-500/10 flex items-center justify-center text-indigo-400">
+                  <i data-lucide="${c.icon || 'plug'}" class="w-4 h-4"></i>
+                </div>
+                <div>
+                  <h3 class="text-sm font-bold text-white">${c.name}</h3>
+                  <span class="text-[10px] text-slate-400 uppercase font-mono">${c.official ? 'Official Integration' : 'Community Bridge'}</span>
+                </div>
+              </div>
+              ${statusBadge}
             </div>
-            <h3 class="text-sm font-bold text-white">${c.name}</h3>
+            <p class="text-xs text-slate-400 leading-relaxed mb-4">${c.desc}</p>
           </div>
-          <span class="text-[10px] uppercase font-semibold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Active</span>
+
+          <div class="pt-3 border-t border-slate-800/80 flex items-center justify-between">
+            <span class="text-[11px] font-mono text-slate-500 truncate">
+              Webhook: <span class="text-slate-400">/webhooks/${c.type}</span>
+            </span>
+            ${actionBtn}
+          </div>
         </div>
-        <p class="text-xs text-slate-400 leading-relaxed mb-4">${c.desc}</p>
-      </div>
+      `;
+    }).join('');
 
-      <div class="pt-3 border-t border-slate-800/80 text-[11px] font-mono text-slate-500 truncate">
-        Webhook: <span class="text-slate-400">/webhooks/${c.type}</span>
-      </div>
-    </div>
-  `).join('');
+    if (window.lucide) window.lucide.createIcons();
+  } catch (err) {
+    grid.innerHTML = `<p class="text-xs text-rose-400">Error loading connectors status.</p>`;
+  }
+}
 
+function openConfigureModal(type, name) {
+  const modal = document.getElementById('modal-configure-connector');
+  const title = document.getElementById('conn-modal-title');
+  const guide = document.getElementById('conn-modal-guide');
+  const tokenLabel = document.getElementById('conn-modal-token-label');
+  const tokenInput = document.getElementById('conn-modal-token');
+  const typeInput = document.getElementById('conn-modal-type');
+  const statusMsg = document.getElementById('conn-modal-status-msg');
+
+  typeInput.value = type;
+  title.innerText = `Connect ${name}`;
+  tokenInput.value = '';
+  statusMsg.classList.add('hidden');
+
+  if (type === 'telegram') {
+    tokenLabel.innerText = 'Telegram Bot Token';
+    tokenInput.placeholder = 'e.g. 7123456789:AAHxyz...';
+    guide.innerHTML = `
+      <p class="font-semibold text-white mb-1">How to connect real Telegram in 30 seconds:</p>
+      <ol class="list-decimal list-inside space-y-1 text-slate-300">
+        <li>Open Telegram and search for <b>@BotFather</b></li>
+        <li>Send <code class="text-indigo-300">/newbot</code> and choose a name & username for your bot</li>
+        <li>Copy the API Bot Token and paste it below</li>
+      </ol>
+      <p class="mt-2 text-indigo-300 text-[11px]">The agent will immediately start listening to groups or direct chats where you add your bot!</p>
+    `;
+  } else if (type === 'slack') {
+    tokenLabel.innerText = 'Slack Bot User OAuth Token';
+    tokenInput.placeholder = 'xoxb-...';
+    guide.innerHTML = `
+      <p class="font-semibold text-white mb-1">Slack Workspace Integration:</p>
+      <p>Create a Slack App at <code class="text-indigo-300">api.slack.com/apps</code>, add bot permissions for <code class="text-indigo-300">channels:history</code>, and paste your Bot Token here.</p>
+    `;
+  } else if (type === 'gmail') {
+    tokenLabel.innerText = 'Google OAuth Client ID / Key';
+    tokenInput.placeholder = 'Enter Google Cloud Client ID or Service Account...';
+    guide.innerHTML = `
+      <p class="font-semibold text-white mb-1">Gmail API Integration:</p>
+      <p>Configure Google Cloud OAuth credentials to allow read-only deadline extraction and push notifications from your inbox.</p>
+    `;
+  } else if (type === 'whatsapp') {
+    tokenLabel.innerText = 'Meta WhatsApp Cloud API Token / Secret';
+    tokenInput.placeholder = 'Meta token or bridge secret...';
+    guide.innerHTML = `
+      <p class="font-semibold text-white mb-1">WhatsApp Integration:</p>
+      <p>Configure Meta Cloud API credentials or use forwarded messages to your private ingest endpoint.</p>
+    `;
+  }
+
+  modal.classList.remove('hidden');
   if (window.lucide) window.lucide.createIcons();
+}
+
+function initConnectorModal() {
+  const modal = document.getElementById('modal-configure-connector');
+  const closes = document.querySelectorAll('.conn-modal-close');
+  const btnSave = document.getElementById('conn-modal-btn-save');
+
+  closes.forEach(c => c.addEventListener('click', () => modal.classList.add('hidden')));
+
+  btnSave.addEventListener('click', async () => {
+    const type = document.getElementById('conn-modal-type').value;
+    const token = document.getElementById('conn-modal-token').value.trim();
+    const statusMsg = document.getElementById('conn-modal-status-msg');
+
+    if (!token) {
+      alert('Please enter a valid credential or token');
+      return;
+    }
+
+    btnSave.disabled = true;
+    btnSave.innerText = 'Verifying with Provider...';
+
+    try {
+      const res = await fetch(`/v1/connectors/${type}/configure`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: token })
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        statusMsg.className = 'text-xs p-2.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30';
+        statusMsg.innerText = data.detail || 'Failed to authenticate credential with provider.';
+        statusMsg.classList.remove('hidden');
+      } else {
+        statusMsg.className = 'text-xs p-2.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+        const botName = data.bot_username ? ` (Connected to @${data.bot_username})` : '';
+        statusMsg.innerText = `Connected successfully!${botName} Real-time listening is now active.`;
+        statusMsg.classList.remove('hidden');
+
+        setTimeout(() => {
+          modal.classList.add('hidden');
+          loadConnectors();
+        }, 1200);
+      }
+    } catch (e) {
+      alert('Error saving connector: ' + e.message);
+    } finally {
+      btnSave.disabled = false;
+      btnSave.innerText = 'Test & Connect';
+    }
+  });
+
+  const btnAddNew = document.getElementById('btn-add-connector');
+  if (btnAddNew) {
+    btnAddNew.addEventListener('click', () => openConfigureModal('telegram', 'Telegram Bot'));
+  }
 }
 
 // ----------------- Tab 5: Audit Log -----------------

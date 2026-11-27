@@ -28,6 +28,57 @@ async def background_reminder_worker():
             logger.error(f"Error in background reminder worker: {e}")
         await asyncio.sleep(60)
 
+async def background_telegram_polling_worker():
+    """Poll Telegram updates if a Telegram bot token is configured (PDF Section 5.1 & 5.3)."""
+    offset = None
+    from app.connectors.telegram import TelegramConnector
+    from app.core.security import decrypt_token
+    from app.pipeline.filter import should_process_message
+    from app.pipeline.context import build_extraction_context
+    from app.ai.extractor import AIExtractor
+    from app.decision.engine import DecisionEngine
+    from app.calendar.google import GoogleCalendarProvider
+    from app.reminders.ladder import schedule_reminders_for_task
+    from app.models.entities import User, ConnectorModel, TaskModel
+
+    tc = TelegramConnector()
+    extractor = AIExtractor()
+    decision_engine = DecisionEngine()
+    gcal = GoogleCalendarProvider()
+
+    while True:
+        try:
+            db = SessionLocal()
+            try:
+                user = db.query(User).filter_by(id="default-user").first()
+                conn = db.query(ConnectorModel).filter_by(user_id=user.id, type="telegram", status="active").first() if user else None
+                if conn and conn.encrypted_tokens:
+                    token = decrypt_token(conn.encrypted_tokens)
+                    if token:
+                        updates, next_offset = tc.poll(token, offset)
+                        offset = next_offset
+                        for upd in updates:
+                            unified_msg = tc.to_unified(upd, user_id=user.id)
+                            pass_filter, _ = should_process_message(unified_msg)
+                            if pass_filter:
+                                ctx = build_extraction_context(db, unified_msg, user_tz_str=user.timezone)
+                                items = extractor.extract_deadlines(db, unified_msg, ctx)
+                                for item in items:
+                                    dec = decision_engine.process_item(db, item, unified_msg, user)
+                                    if dec.action == "auto_add" and dec.target_task_id:
+                                        t = db.query(TaskModel).filter_by(id=dec.target_task_id).first()
+                                        if t:
+                                            eid = gcal.create_event(t)
+                                            t.calendar_provider = "google"
+                                            t.calendar_event_id = eid
+                                            db.commit()
+                                            schedule_reminders_for_task(db, t, user)
+            finally:
+                db.close()
+        except Exception as e:
+            logger.debug(f"Telegram polling check: {e}")
+        await asyncio.sleep(4)
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup
@@ -36,12 +87,14 @@ async def lifespan(app: FastAPI):
     
     # Start background scheduler task
     reminder_task = asyncio.create_task(background_reminder_worker())
+    telegram_task = asyncio.create_task(background_telegram_polling_worker())
     logger.info("Universal Deadline Agent started successfully.")
     
     yield
     
     # Shutdown
     reminder_task.cancel()
+    telegram_task.cancel()
 
 app = FastAPI(
     title=settings.APP_NAME,

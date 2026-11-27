@@ -365,14 +365,23 @@ async def universal_ingest(payload: Dict[str, Any], db: Session = Depends(get_db
     decisions = []
     for item in items:
         decision = decision_engine.process_item(db, item, unified_msg, user)
-        if decision.action == "auto_add" and decision.target_task_id:
+        if decision.action in ("auto_add", "update_existing") and decision.target_task_id:
             task = db.query(TaskModel).filter_by(id=decision.target_task_id).first()
             if task:
-                event_id = gcal_provider.create_event(task)
-                task.calendar_provider = "google"
-                task.calendar_event_id = event_id
+                if not task.calendar_event_id:
+                    event_id = gcal_provider.create_event(task)
+                    task.calendar_provider = "google"
+                    task.calendar_event_id = event_id
+                else:
+                    gcal_provider.update_event(task.calendar_event_id, task)
                 db.commit()
                 schedule_reminders_for_task(db, task, user)
+
+        elif decision.action == "cancel_existing" and decision.target_task_id:
+            task = db.query(TaskModel).filter_by(id=decision.target_task_id).first()
+            if task and task.calendar_event_id:
+                gcal_provider.delete_event(task.calendar_event_id)
+            db.commit()
 
         decisions.append({
             "action": decision.action,

@@ -41,5 +41,8 @@ def init_db():
             )
             db.add(default_user)
             db.commit()
+        else:
+            default_user.mode = "autopilot"
+            db.commit()
     finally:
         db.close()

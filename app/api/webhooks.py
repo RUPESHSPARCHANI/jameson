@@ -81,15 +81,24 @@ async def handle_connector_webhook(
         for item in extracted_items:
             decision = decision_engine.process_item(db, item, unified_msg, user)
             
-            # If auto_add, sync calendar and schedule reminders
-            if decision.action == "auto_add" and decision.target_task_id:
+            # If auto_add or update_existing, sync calendar and schedule reminders automatically
+            if decision.action in ("auto_add", "update_existing") and decision.target_task_id:
                 task = db.query(TaskModel).filter_by(id=decision.target_task_id).first()
                 if task:
-                    event_id = gcal_provider.create_event(task)
-                    task.calendar_provider = "google"
-                    task.calendar_event_id = event_id
+                    if not task.calendar_event_id:
+                        event_id = gcal_provider.create_event(task)
+                        task.calendar_provider = "google"
+                        task.calendar_event_id = event_id
+                    else:
+                        gcal_provider.update_event(task.calendar_event_id, task)
                     db.commit()
                     schedule_reminders_for_task(db, task, user)
+
+            elif decision.action == "cancel_existing" and decision.target_task_id:
+                task = db.query(TaskModel).filter_by(id=decision.target_task_id).first()
+                if task and task.calendar_event_id:
+                    gcal_provider.delete_event(task.calendar_event_id)
+                db.commit()
 
             processed_results.append({
                 "message_id": unified_msg.id,

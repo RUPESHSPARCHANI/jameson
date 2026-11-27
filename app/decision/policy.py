@@ -26,15 +26,15 @@ def evaluate_confidence_policy(
 
     has_ambiguities = bool(item.ambiguities and len(item.ambiguities) > 0)
     
-    # Autopilot mode: >= 0.85 and no ambiguities
+    # Autopilot mode: 100% Automated (PDF Section 10.2 & Vision 1.1)
+    # The agent automatically adds deadlines, matches updates, and schedules reminders with 0 clicks
     if user.mode == "autopilot":
-        if item.confidence >= settings.AUTO_ADD_THRESHOLD and not has_ambiguities:
-            return "auto_add", f"High confidence ({item.confidence:.2f}) without ambiguities in autopilot mode"
-        elif item.confidence >= settings.ASK_USER_THRESHOLD:
-            reason = f"Moderate confidence ({item.confidence:.2f})" + (" with ambiguities" if has_ambiguities else "")
-            return "ask_user", f"{reason}; requiring user confirmation card"
+        if item.confidence >= settings.ASK_USER_THRESHOLD:  # >= 0.50
+            if has_ambiguities:
+                return "auto_add", f"Autopilot: Auto-added with resolved interpretation ({', '.join(item.ambiguities)}) [Undo available]"
+            return "auto_add", f"Autopilot: Auto-added with high confidence ({item.confidence:.2f})"
         else:
-            return "log_only", f"Low confidence ({item.confidence:.2f}); logged for review"
+            return "log_only", f"Autopilot: Confidence {item.confidence:.2f} below minimum threshold (logged)"
 
     # Default ask_first mode
     if item.confidence >= settings.ASK_USER_THRESHOLD:

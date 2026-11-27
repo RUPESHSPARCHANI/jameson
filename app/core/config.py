@@ -19,7 +19,7 @@ class Settings(BaseModel):
     # User defaults
     DEFAULT_TIMEZONE: str = os.getenv("DEFAULT_TIMEZONE", "Asia/Kolkata")
     DEFAULT_LOCALE: str = os.getenv("DEFAULT_LOCALE", "en_IN")
-    DEFAULT_MODE: str = os.getenv("DEFAULT_MODE", "ask_first")  # autopilot | ask_first | digest
+    DEFAULT_MODE: str = os.getenv("DEFAULT_MODE", "autopilot")  # 100% automated by default
     QUIET_HOURS_START: str = os.getenv("QUIET_HOURS_START", "22:00")
     QUIET_HOURS_END: str = os.getenv("QUIET_HOURS_END", "08:00")
     

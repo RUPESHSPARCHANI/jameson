@@ -268,9 +268,14 @@ async function deleteTask(id) {
 
 // ----------------- Tab 3: Pipeline Simulator -----------------
 
+let autoStreamInterval = null;
+
 function initSimulator() {
   const btnRun = document.getElementById('btn-run-sim');
   const btnSample = document.getElementById('btn-quick-sample');
+  const btnAutoStream = document.getElementById('btn-toggle-auto-stream');
+  const autoStreamLabel = document.getElementById('auto-stream-label');
+
   const samples = [
     {
       source: 'telegram',
@@ -291,6 +296,12 @@ function initSimulator() {
       text: 'Kal shaam 5 baje tak physics lab manual jama karo sabhi students.'
     },
     {
+      source: 'gmail',
+      sender: 'Academics Office',
+      channel: 'Official Notice',
+      text: 'Semester End Examination will commence on 15 Dec 2026 at 9:30 AM.'
+    },
+    {
       source: 'telegram',
       sender: 'Friend',
       channel: 'Memes Chat',
@@ -298,6 +309,62 @@ function initSimulator() {
     }
   ];
   let sampleIndex = 0;
+
+  if (btnAutoStream) {
+    btnAutoStream.addEventListener('click', () => {
+      if (autoStreamInterval) {
+        clearInterval(autoStreamInterval);
+        autoStreamInterval = null;
+        btnAutoStream.classList.remove('bg-rose-600', 'hover:bg-rose-500');
+        btnAutoStream.classList.add('bg-emerald-600', 'hover:bg-emerald-500');
+        autoStreamLabel.innerText = 'Start Autonomous Stream';
+      } else {
+        btnAutoStream.classList.remove('bg-emerald-600', 'hover:bg-emerald-500');
+        btnAutoStream.classList.add('bg-rose-600', 'hover:bg-rose-500');
+        autoStreamLabel.innerText = 'Pause Autonomous Stream';
+
+        const runNextMessage = async () => {
+          const s = samples[sampleIndex % samples.length];
+          sampleIndex++;
+          document.getElementById('sim-source').value = s.source;
+          document.getElementById('sim-sender').value = s.sender;
+          document.getElementById('sim-channel').value = s.channel;
+          document.getElementById('sim-text').value = s.text;
+
+          try {
+            // Send directly to universal ingest so it auto-adds to calendar and triggers pipeline
+            const res = await fetch('/v1/ingest', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                source: s.source,
+                sender: s.sender,
+                channel_name: s.channel,
+                text: s.text
+              })
+            });
+            const data = await res.json();
+            
+            // Also update simulator visual inspector
+            const simRes = await fetch('/v1/pipeline/simulate', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(s)
+            });
+            const simData = await simRes.json();
+            renderSimulatorOutput(simData);
+
+            await loadAllData();
+          } catch (e) {
+            console.error('Auto-stream error:', e);
+          }
+        };
+
+        runNextMessage();
+        autoStreamInterval = setInterval(runNextMessage, 6000);
+      }
+    });
+  }
 
   btnSample.addEventListener('click', () => {
     const s = samples[sampleIndex % samples.length];
@@ -512,6 +579,20 @@ function initSettings() {
   });
 
   document.getElementById('btn-refresh-inbox').addEventListener('click', loadInbox);
+  
+  const btnApproveAll = document.getElementById('btn-auto-approve-all');
+  if (btnApproveAll) {
+    btnApproveAll.addEventListener('click', async () => {
+      const res = await fetch('/v1/confirmations');
+      const cards = await res.json();
+      for (const c of cards) {
+        await fetch(`/v1/confirmations/${c.id}/accept`, { method: 'POST' });
+      }
+      await loadAllData();
+      alert('All items automatically added to your calendar!');
+    });
+  }
+
   document.getElementById('btn-refresh-audit').addEventListener('click', loadAuditLogs);
   document.getElementById('filter-task-status').addEventListener('change', loadTasks);
 }

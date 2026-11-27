@@ -79,16 +79,19 @@ export default function Home() {
         {activeTab === 'claim' && (
           <div className="py-6">
             <div className="mb-4">
-              <h1 className="text-2xl font-bold text-white tracking-tight">Claim Advocate AI</h1>
+              <h1 className="text-2xl font-bold text-white tracking-tight flex items-center gap-2">
+                <span>Jameson</span>
+                <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-purple-950 text-purple-300 border border-purple-800">AI Dispute Agent</span>
+              </h1>
               <p className="text-slate-400 text-xs sm:text-sm mt-1">
-                Fine-print analyzer & formal legal dispute letter generator powered by Gemini 2.0 Flash.
+                Fine-print policy auditor & formal warranty claim letter generator powered by Gemini 2.0 Flash.
               </p>
             </div>
             <button
               onClick={() => handleOpenClaimModal()}
               className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-medium text-xs sm:text-sm flex items-center gap-2 shadow-lg shadow-purple-950/50"
             >
-              <Sparkles className="w-4 h-4" /> Open Claim Audit Window
+              <Sparkles className="w-4 h-4" /> Consult Jameson on a Claim
             </button>
             <div className="mt-6">
               <WarrantyVault

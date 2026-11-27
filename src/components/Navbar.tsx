@@ -91,8 +91,8 @@ export function Navbar({ activeTab, setActiveTab, stats }: NavbarProps) {
                   : 'text-slate-400 hover:text-white hover:bg-slate-900'
               }`}
             >
-              <Sparkles className="w-4 h-4" />
-              <span className="hidden sm:inline">Claim</span> Advocate
+              <Sparkles className="w-4 h-4 text-purple-400" />
+              <span>Jameson AI</span>
             </button>
 
             <button

@@ -353,7 +353,7 @@ export function PhoneSimulator({ onWarrantyAdded, onOpenClaimAdvocate }: PhoneSi
                                 onClick={() => onOpenClaimAdvocate(msg.warrantyData!)}
                                 className="py-1.5 px-2 rounded-lg bg-purple-900/60 hover:bg-purple-800 text-purple-200 text-[10px] font-medium border border-purple-700/60 flex items-center justify-center gap-1 transition-colors"
                               >
-                                <Sparkles className="w-3 h-3 text-purple-400" /> Claim Advocate
+                                <Sparkles className="w-3 h-3 text-purple-400" /> Ask Jameson
                               </button>
                             )}
                           </div>

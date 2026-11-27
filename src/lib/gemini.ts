@@ -78,7 +78,7 @@ Return ONLY valid JSON matching this exact structure:
 }
 
 /**
- * AI Claim Advocate & Dispute Advisor
+ * Jameson AI — Warranty Claim & Dispute Advisor
  */
 export async function askClaimAdvocate(params: {
   productName: string;
@@ -93,7 +93,7 @@ export async function askClaimAdvocate(params: {
   const isCurrentlyExpired = new Date(warrantyExpiryDate) < new Date(today);
 
   const prompt = `
-You are the WarrantIQ AI "Claim Advocate" - a specialized consumer rights and warranty legal assistant.
+You are Jameson, the WarrantIQ AI dispute and consumer rights advisor — a specialized legal and warranty fine-print assistant.
 Evaluate this user's warranty claim:
 
 Product: ${productName} (Brand: ${brand})

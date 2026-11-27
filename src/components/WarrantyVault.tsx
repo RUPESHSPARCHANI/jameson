@@ -265,11 +265,11 @@ export function WarrantyVault({ warranties, onRefresh, onOpenClaimAdvocate, onOp
                   <div className="flex items-center gap-1.5">
                     <button
                       onClick={() => onOpenClaimAdvocate(item)}
-                      title="AI Claim Advocate & Dispute Drafter"
+                      title="Ask Jameson (AI Dispute & Claim Drafter)"
                       className="px-2.5 py-1.5 rounded-lg bg-purple-900/50 hover:bg-purple-800/70 text-purple-200 border border-purple-700/50 flex items-center gap-1 text-xs font-medium transition-colors"
                     >
                       <Sparkles className="w-3.5 h-3.5 text-purple-400" />
-                      <span>Claim Help</span>
+                      <span>Ask Jameson</span>
                     </button>
 
                     <button

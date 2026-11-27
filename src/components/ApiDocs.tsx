@@ -77,8 +77,8 @@ const ENDPOINTS: EndpointDoc[] = [
   {
     method: 'POST',
     path: '/api/v1/claim-advocate',
-    title: 'AI Claim Advocate & Dispute Drafter',
-    description: 'Evaluates hardware faults against product warranty terms and drafts a formal legal claim letter to customer support.',
+    title: 'Jameson AI: Claim & Dispute Drafter',
+    description: 'Jameson evaluates hardware faults against product warranty terms and drafts a formal legal claim letter to customer support.',
     requiresAuth: true,
     requestBody: JSON.stringify({
       productName: 'Samsung 55" Neo QLED TV',

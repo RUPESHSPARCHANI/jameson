@@ -111,7 +111,7 @@ curl -X GET "http://localhost:3000/api/v1/warranties?status=EXPIRING_SOON" \
   -H "x-api-key: wnt_live_master_demo_key_2026"
 ```
 
-### 3. Claim Advocate AI (Dispute & Coverage Triage)
+### 3. Jameson AI (Dispute & Coverage Triage)
 ```bash
 curl -X POST "http://localhost:3000/api/v1/claim-advocate" \
   -H "Content-Type: application/json" \

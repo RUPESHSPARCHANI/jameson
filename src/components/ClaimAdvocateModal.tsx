@@ -73,8 +73,11 @@ export function ClaimAdvocateModal({ isOpen, onClose, selectedWarranty, warranti
               <Sparkles className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="font-bold text-white text-base">Claim Advocate AI</h2>
-              <p className="text-xs text-slate-400">Fine-print warranty auditor & formal dispute letter generator</p>
+              <h2 className="font-bold text-white text-base flex items-center gap-2">
+                <span>Jameson</span>
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-950 text-purple-300 border border-purple-800">AI</span>
+              </h2>
+              <p className="text-xs text-slate-400">Your dedicated warranty dispute advisor & formal claim letter writer</p>
             </div>
           </div>
           <button
@@ -131,7 +134,7 @@ export function ClaimAdvocateModal({ isOpen, onClose, selectedWarranty, warranti
                 className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-40 text-white font-medium text-xs sm:text-sm flex items-center gap-2 shadow-lg shadow-purple-950/50 transition-all"
               >
                 <Sparkles className="w-4 h-4" />
-                <span>{isLoading ? 'Auditing with Gemini 2.0...' : 'Audit Warranty & Draft Claim'}</span>
+                <span>{isLoading ? 'Jameson is auditing policy...' : 'Ask Jameson to Audit & Draft Claim'}</span>
               </button>
             </div>
           </div>

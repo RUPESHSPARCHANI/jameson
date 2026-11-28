@@ -52,8 +52,40 @@ def test_autopilot_vs_ask_first_policy(db):
     res_ask = engine.process_item(db, item, msg, user)
     assert res_ask.action == "ask_user"
 
-    # 2. When in autopilot mode
+    # 2. When in autopilot mode (future date)
     user.mode = "autopilot"
     db.commit()
     res_auto = engine.process_item(db, item, msg, user)
     assert res_auto.action == "auto_add"
+
+
+def test_expired_past_deadline_is_ignored(db):
+    user = db.query(User).filter_by(id="default-user").first()
+    user.mode = "autopilot"
+    db.commit()
+    engine = DecisionEngine()
+
+    msg = UnifiedMessage(
+        id="t-msg-expired",
+        user_id=user.id,
+        connector_id="conn-1",
+        source="telegram",
+        channel=ChannelInfo(id="c_test", name="Class"),
+        sender=SenderInfo(id="s1", name="Prof"),
+        timestamp=datetime.utcnow(),
+        text="Submission Deadline: 04 November 2026, 2:00 PM IST"
+    )
+
+    past_due = (datetime.now() - timedelta(days=20)).isoformat()
+    item = ExtractedItem(
+        action="create",
+        type="deadline",
+        title="Expired Workshop Application",
+        due_datetime=past_due,
+        confidence=0.95,
+        source_quote="Submission Deadline: 04 November 2026, 2:00 PM IST"
+    )
+
+    res = engine.process_item(db, item, msg, user)
+    assert res.action == "ignore"
+    assert "already passed" in res.reason.lower()

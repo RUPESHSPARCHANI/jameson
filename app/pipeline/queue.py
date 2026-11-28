@@ -73,6 +73,12 @@ def _send_telegram_feedback(db: Session, user: User, unified_msg: UnifiedMessage
             chat_id=chat_id,
             bot_token=token
         )
+    elif action == "expired_skipped":
+        telegram_notifier.send_text(
+            f"⏭️ *Skipped (Deadline Already Passed):*\n\n📝 *{item_title}*\n📅 {due_str}\n_Not added to calendar._",
+            chat_id=chat_id,
+            bot_token=token
+        )
 
 
 def enqueue_message(db: Session, unified_msg: UnifiedMessage) -> Optional[JobQueue]:
@@ -193,6 +199,8 @@ def process_queued_jobs(db: Session, batch_size: int = 10) -> int:
                             gcal_provider.delete_event(task.calendar_event_id)
                         db.commit()
                         _send_telegram_feedback(db, user, unified_msg, dec.action, task, item.title, item.due_datetime)
+                elif dec.action == "ignore" and "already passed" in dec.reason.lower():
+                    _send_telegram_feedback(db, user, unified_msg, "expired_skipped", None, item.title, dec.reason)
 
             if msg_record:
                 msg_record.status = "processed"

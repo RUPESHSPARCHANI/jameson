@@ -52,6 +52,24 @@ class DecisionEngine:
             except Exception:
                 due_at = None
 
+        # 1b. Validate date is not already expired (PDF Section 10.1: future or recently past)
+        if due_at and item.action == "create":
+            now_naive = datetime.now()
+            due_naive = due_at.replace(tzinfo=None)
+            if due_naive < (now_naive - timedelta(hours=24)):
+                expired_reason = f"Deadline already passed (expired on {due_naive.strftime('%a, %d %b %Y %I:%M %p')})"
+                self._log_audit(db, user.id, "item_expired_skipped", {
+                    "reason": expired_reason,
+                    "title": item.title,
+                    "due_at": due_naive.isoformat(),
+                    "source_quote": item.source_quote
+                })
+                return DecisionResult(
+                    action="ignore",
+                    reason=expired_reason,
+                    item=item
+                )
+
         # 2. Fetch user's existing tasks for deduplication and conflict checking
         existing_tasks = (
             db.query(TaskModel)

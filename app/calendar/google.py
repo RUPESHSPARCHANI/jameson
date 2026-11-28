@@ -19,19 +19,48 @@ class GoogleCalendarProvider(CalendarProvider):
         self.calendar_id = settings.GOOGLE_CALENDAR_ID or "primary"
         self._access_token: Optional[str] = None
 
+    def is_configured(self) -> bool:
+        cid = self.client_id or settings.GOOGLE_CLIENT_ID
+        csec = self.client_secret or settings.GOOGLE_CLIENT_SECRET
+        rtok = self.refresh_token or settings.GOOGLE_REFRESH_TOKEN
+        return bool(cid and csec and rtok)
+
+    def test_connection(self) -> Dict[str, Any]:
+        """Verify Google OAuth2 refresh token and Calendar API access."""
+        if not self.is_configured():
+            return {"ok": False, "error": "Missing GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, or GOOGLE_REFRESH_TOKEN"}
+        token = self._get_access_token()
+        if not token:
+            return {"ok": False, "error": "Failed to exchange refresh token for access token"}
+        try:
+            with httpx.Client(timeout=10.0) as client:
+                res = client.get(
+                    f"https://www.googleapis.com/calendar/v3/calendars/{self.calendar_id}",
+                    headers={"Authorization": f"Bearer {token}"}
+                )
+                if res.status_code == 200:
+                    data = res.json()
+                    return {"ok": True, "calendar_summary": data.get("summary", self.calendar_id)}
+                return {"ok": False, "error": f"Calendar API error ({res.status_code}): {res.text}"}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
     def _get_access_token(self, creds: Optional[str] = None) -> Optional[str]:
         if creds and not creds.startswith("{"):
             return creds
-        if not (self.client_id and self.client_secret and self.refresh_token):
+        cid = self.client_id or settings.GOOGLE_CLIENT_ID
+        csec = self.client_secret or settings.GOOGLE_CLIENT_SECRET
+        rtok = self.refresh_token or settings.GOOGLE_REFRESH_TOKEN
+        if not (cid and csec and rtok):
             return None
         try:
             with httpx.Client(timeout=10.0) as client:
                 res = client.post(
                     "https://oauth2.googleapis.com/token",
                     data={
-                        "client_id": self.client_id,
-                        "client_secret": self.client_secret,
-                        "refresh_token": self.refresh_token,
+                        "client_id": cid,
+                        "client_secret": csec,
+                        "refresh_token": rtok,
                         "grant_type": "refresh_token"
                     }
                 )

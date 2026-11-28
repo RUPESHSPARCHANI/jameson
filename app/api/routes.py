@@ -634,6 +634,37 @@ def export_ics_calendar(db: Session = Depends(get_db)):
     ics_content = ics_provider.generate_calendar_feed(tasks)
     return Response(content=ics_content, media_type="text/calendar")
 
+@router.get("/calendar/status")
+def get_calendar_status():
+    """Check whether real Google Calendar OAuth2 is configured and working."""
+    if not gcal_provider.is_configured():
+        return {"provider": "local_ics", "google_connected": False, "detail": "Using local .ics feed (Google OAuth not configured yet)"}
+    res = gcal_provider.test_connection()
+    return {"provider": "google" if res.get("ok") else "local_ics", "google_connected": bool(res.get("ok")), **res}
+
+@router.post("/calendar/google/configure")
+def configure_google_calendar(payload: Dict[str, Any]):
+    """Save and verify Google Calendar OAuth2 credentials."""
+    from app.core.config import settings
+    client_id = payload.get("client_id", "").strip()
+    client_secret = payload.get("client_secret", "").strip()
+    refresh_token = payload.get("refresh_token", "").strip()
+    if not (client_id and client_secret and refresh_token):
+        raise HTTPException(status_code=400, detail="client_id, client_secret, and refresh_token are all required.")
+
+    test_provider = GoogleCalendarProvider(client_id=client_id, client_secret=client_secret, refresh_token=refresh_token)
+    res = test_provider.test_connection()
+    if not res.get("ok"):
+        raise HTTPException(status_code=400, detail=f"Google Calendar verification failed: {res.get('error')}")
+
+    settings.GOOGLE_CLIENT_ID = client_id
+    settings.GOOGLE_CLIENT_SECRET = client_secret
+    settings.GOOGLE_REFRESH_TOKEN = refresh_token
+    gcal_provider.client_id = client_id
+    gcal_provider.client_secret = client_secret
+    gcal_provider.refresh_token = refresh_token
+    return {"status": "connected", **res}
+
 # ----------------- Settings (Section 15) -----------------
 
 @router.get("/settings")

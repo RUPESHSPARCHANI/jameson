@@ -185,7 +185,7 @@ def process_queued_jobs(db: Session, batch_size: int = 10) -> int:
                     if task:
                         if not task.calendar_event_id:
                             eid = gcal_provider.create_event(task)
-                            task.calendar_provider = "google"
+                            task.calendar_provider = "google" if (gcal_provider.is_configured() and not eid.startswith("gcal_")) else "local_ics"
                             task.calendar_event_id = eid
                         else:
                             gcal_provider.update_event(task.calendar_event_id, task)

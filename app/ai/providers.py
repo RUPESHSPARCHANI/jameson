@@ -125,7 +125,11 @@ class LocalSmartExtractor(BaseLLMProvider):
             title = "Project Deliverable"
 
         # Refine title from phrase if possible (e.g. "submit the CS101 report")
-        title_match = re.search(r"(?:submit|prepare|present|due:?)\s+([a-zA-Z0-9\s\-]{3,35})(?=\s+by|\s+before|\s+on|\s+at|$)", target_message, re.IGNORECASE)
+        title_match = re.search(
+            r"(?:submit|complete|prepare|present)\s+([a-zA-Z0-9\s\-]{3,40})(?=\s+(?:by|before|on|at|through|via)|\n|,|\.|$)",
+            target_message,
+            re.IGNORECASE
+        )
         if title_match:
             extracted_phrase = title_match.group(1).strip()
             if extracted_phrase:

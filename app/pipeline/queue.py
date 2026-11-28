@@ -1,29 +1,82 @@
-import json
 import uuid
 from datetime import datetime, timedelta
-from typing import Optional, List, Dict, Any
+from typing import Optional
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.logging import logger
-from app.models.entities import JobQueue, MessageModel, User, TaskModel
+from app.core.security import decrypt_token
+from app.models.entities import JobQueue, MessageModel, User, TaskModel, ConnectorModel
 from app.models.schemas import UnifiedMessage
 from app.pipeline.filter import should_process_message
+from app.pipeline.files import extract_text_from_file
 from app.pipeline.context import build_extraction_context
 from app.ai.extractor import AIExtractor
 from app.decision.engine import DecisionEngine
 from app.calendar.google import GoogleCalendarProvider
 from app.reminders.ladder import schedule_reminders_for_task
+from app.reminders.notifiers import TelegramNotifier
+from app.connectors.telegram import TelegramConnector
 
 extractor = AIExtractor()
 decision_engine = DecisionEngine()
 gcal_provider = GoogleCalendarProvider()
+telegram_notifier = TelegramNotifier()
+telegram_connector = TelegramConnector()
+
+
+def _get_telegram_token(db: Session, user: User) -> str:
+    conn = db.query(ConnectorModel).filter_by(user_id=user.id, type="telegram", status="active").first()
+    if conn and conn.encrypted_tokens:
+        tok = decrypt_token(conn.encrypted_tokens)
+        if tok:
+            return tok
+    return settings.TELEGRAM_BOT_TOKEN
+
+
+def _send_telegram_feedback(db: Session, user: User, unified_msg: UnifiedMessage, action: str, task: Optional[TaskModel], item_title: str, due_str: Optional[str]):
+    """Send live confirmation reply back to Telegram when a deadline is noted and added to calendar."""
+    if unified_msg.source != "telegram":
+        return
+    token = _get_telegram_token(db, user)
+    chat_id = unified_msg.channel.id if unified_msg.channel and unified_msg.channel.id else (user.telegram_chat_id or settings.TELEGRAM_CHAT_ID)
+    if not token or not chat_id:
+        return
+
+    if action == "auto_add" and task:
+        due_display = task.due_at.strftime("%a, %d %b %Y %I:%M %p") if task.due_at else "All-day / TBD"
+        reply_markup = {
+            "inline_keyboard": [[
+                {"text": "✅ Mark Done", "callback_data": f"done:{task.id}"},
+                {"text": "⏰ Snooze 2h", "callback_data": f"snooze:{task.id}:2"},
+                {"text": "📅 Snooze 1d", "callback_data": f"snooze:{task.id}:24"}
+            ]]
+        }
+        msg = (
+            f"📌 *Noted & Added to Calendar!*\n\n"
+            f"📝 *{task.title}*\n"
+            f"📅 Due: `{due_display}`\n"
+            f"🗓 Calendar: `{task.calendar_provider}`\n"
+            f"⏰ Reminders: 3d, 1d, 3h, 30m"
+        )
+        telegram_notifier.send_text(msg, chat_id=chat_id, bot_token=token, reply_markup=reply_markup)
+    elif action == "update_existing" and task:
+        due_display = task.due_at.strftime("%a, %d %b %Y %I:%M %p") if task.due_at else "TBD"
+        telegram_notifier.send_text(
+            f"🔄 *Updated Existing Deadline:*\n📌 *{task.title}*\n📅 New Due: `{due_display}`",
+            chat_id=chat_id,
+            bot_token=token
+        )
+    elif action == "cancel_existing" and task:
+        telegram_notifier.send_text(
+            f"🚫 *Cancelled Deadline:*\n📌 *{task.title}*",
+            chat_id=chat_id,
+            bot_token=token
+        )
+
 
 def enqueue_message(db: Session, unified_msg: UnifiedMessage) -> Optional[JobQueue]:
-    """
-    Idempotently enqueue a UnifiedMessage for async worker processing (PDF Section 7).
-    Checks (connector_id, external_id) and raw_hash to prevent duplicate processing.
-    """
+    """Idempotently enqueue a UnifiedMessage for async worker processing (PDF Section 7)."""
     existing = (
         db.query(MessageModel)
         .filter(
@@ -65,10 +118,7 @@ def enqueue_message(db: Session, unified_msg: UnifiedMessage) -> Optional[JobQue
 
 
 def process_queued_jobs(db: Session, batch_size: int = 10) -> int:
-    """
-    Worker loop: pulls pending jobs, runs filter -> context -> AI -> decision -> calendar -> reminders.
-    Implements exponential backoff retries and dead-letter queue (PDF Section 7).
-    """
+    """Worker loop: pulls pending jobs, downloads Telegram attachments, runs AI extraction, calendar sync & replies."""
     now = datetime.utcnow()
     jobs = (
         db.query(JobQueue)
@@ -94,6 +144,16 @@ def process_queued_jobs(db: Session, batch_size: int = 10) -> int:
 
             msg_record = db.query(MessageModel).filter_by(id=job.message_id).first()
 
+            # 0. Download & extract any Telegram attachments
+            if unified_msg.source == "telegram" and unified_msg.attachments:
+                bot_tok = _get_telegram_token(db, user)
+                for att in unified_msg.attachments:
+                    if att.ref and not att.extracted_text:
+                        file_bytes = telegram_connector.fetch_attachment(att.ref, token=bot_tok)
+                        if file_bytes:
+                            extracted, _ = extract_text_from_file(att.name, file_bytes)
+                            att.extracted_text = extracted
+
             # 1. Pre-filter
             pass_filter, filter_reason = should_process_message(unified_msg)
             if not pass_filter:
@@ -111,7 +171,7 @@ def process_queued_jobs(db: Session, batch_size: int = 10) -> int:
             # 3. AI Extraction
             items = extractor.extract_deadlines(db, unified_msg, context_data)
 
-            # 4. Decision Engine + Calendar + Reminders
+            # 4. Decision Engine + Calendar + Reminders + Telegram Confirmation Reply
             for item in items:
                 dec = decision_engine.process_item(db, item, unified_msg, user)
                 if dec.action in ("auto_add", "update_existing") and dec.target_task_id:
@@ -125,16 +185,18 @@ def process_queued_jobs(db: Session, batch_size: int = 10) -> int:
                             gcal_provider.update_event(task.calendar_event_id, task)
                         db.commit()
                         schedule_reminders_for_task(db, task, user)
+                        _send_telegram_feedback(db, user, unified_msg, dec.action, task, item.title, item.due_datetime)
                 elif dec.action == "cancel_existing" and dec.target_task_id:
                     task = db.query(TaskModel).filter_by(id=dec.target_task_id).first()
-                    if task and task.calendar_event_id:
-                        gcal_provider.delete_event(task.calendar_event_id)
-                    db.commit()
+                    if task:
+                        if task.calendar_event_id:
+                            gcal_provider.delete_event(task.calendar_event_id)
+                        db.commit()
+                        _send_telegram_feedback(db, user, unified_msg, dec.action, task, item.title, item.due_datetime)
 
             if msg_record:
                 msg_record.status = "processed"
                 msg_record.processed_at = datetime.utcnow()
-                # Privacy minimization (PDF Section 17.2): clear raw text after processing
                 msg_record.raw_ref = None
 
             job.status = "completed"
@@ -148,7 +210,6 @@ def process_queued_jobs(db: Session, batch_size: int = 10) -> int:
                 job.status = "dead_letter"
                 logger.error(f"[DLQ] Job {job.id} moved to dead-letter queue after {job.attempts} attempts: {exc}")
             else:
-                # Exponential backoff: 5s, 20s, 45s...
                 backoff_sec = 5 * (job.attempts ** 2)
                 job.status = "pending"
                 job.next_retry_at = datetime.utcnow() + timedelta(seconds=backoff_sec)

@@ -77,31 +77,6 @@ async def background_telegram_polling_worker():
         await asyncio.sleep(4)
 
 
-async def background_gmail_polling_worker():
-    """Poll Gmail IMAP unread messages if configured (PDF Section 5.2)."""
-    from app.connectors.gmail_poller import poll_gmail_unread
-    from app.pipeline.normalize import normalize_raw_event
-    from app.models.entities import User
-
-    while True:
-        try:
-            if settings.GMAIL_IMAP_USER and settings.GMAIL_IMAP_APP_PASSWORD:
-                emails = poll_gmail_unread()
-                if emails:
-                    db = SessionLocal()
-                    try:
-                        user = db.query(User).filter_by(id="default-user").first()
-                        if user:
-                            for em in emails:
-                                unified_msg = normalize_raw_event("gmail", em, user_id=user.id, connector_id="gmail-imap")
-                                enqueue_message(db, unified_msg)
-                    finally:
-                        db.close()
-        except Exception as e:
-            logger.debug(f"Gmail polling check: {e}")
-        await asyncio.sleep(30)
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("Initializing Universal Deadline Agent database...")
@@ -110,15 +85,13 @@ async def lifespan(app: FastAPI):
     reminder_task = asyncio.create_task(background_reminder_worker())
     queue_task = asyncio.create_task(background_queue_worker())
     telegram_task = asyncio.create_task(background_telegram_polling_worker())
-    gmail_task = asyncio.create_task(background_gmail_polling_worker())
-    logger.info("Universal Deadline Agent started successfully (all autonomous workers active).")
+    logger.info("Universal Deadline Agent started successfully (Telegram-only autonomous mode).")
 
     yield
 
     reminder_task.cancel()
     queue_task.cancel()
     telegram_task.cancel()
-    gmail_task.cancel()
 
 
 app = FastAPI(

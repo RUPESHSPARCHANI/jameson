@@ -68,80 +68,65 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
 
 @router.get("/connectors")
 def list_connectors(db: Session = Depends(get_db)):
-    """List connectors and their genuine connection/credential status (PDF Section 5.4 & 15)."""
+    """List Telegram Bot connector and its genuine connection status (PDF Section 5.4 & 15)."""
+    from app.connectors.telegram import TelegramConnector
+    from app.core.security import decrypt_token
+    from app.core.config import settings
+
     user = db.query(User).filter_by(id="default-user").first()
-    db_conns = {c.type: c for c in db.query(ConnectorModel).filter(ConnectorModel.user_id == user.id).all()}
-    
-    supported = [
-        {
-            "type": "telegram",
-            "name": "Telegram Bot API",
-            "desc": "Official Bot API. Listens to chat groups or private DMs. Enter your Bot Token from @BotFather to connect.",
-            "icon": "send",
-            "official": True,
-            "auth_type": "bot_token"
-        },
-        {
-            "type": "gmail",
-            "name": "Gmail Push Watch",
-            "desc": "Official Gmail API with OAuth2 and Pub/Sub push watch for course & assignment emails.",
-            "icon": "mail",
-            "official": True,
-            "auth_type": "oauth"
-        },
-        {
-            "type": "slack",
-            "name": "Slack Events API",
-            "desc": "Subscribes to message.channels and file_shared events in work workspaces.",
-            "icon": "hash",
-            "official": True,
-            "auth_type": "bot_token"
-        },
-        {
-            "type": "whatsapp",
-            "name": "WhatsApp Bridge",
-            "desc": "Receives chat export uploads, forwarded messages, or WhatsApp Business Cloud API webhooks.",
-            "icon": "message-circle",
-            "official": False,
-            "auth_type": "webhook_secret"
-        },
-        {
-            "type": "ingest",
-            "name": "Universal Share & Ingest",
-            "desc": "Built-in private HTTP endpoint. Ready out-of-the-box with zero setup required.",
-            "icon": "share-2",
-            "official": True,
-            "auth_type": "built_in"
-        }
-    ]
-    
-    results = []
-    for s in supported:
-        c_type = s["type"]
-        if c_type in db_conns:
-            model = db_conns[c_type]
-            results.append({
-                **s,
-                "id": model.id,
-                "status": model.status,
-                "is_configured": True,
-                "last_health_at": model.last_health_at.isoformat() if model.last_health_at else None
-            })
-        elif c_type == "ingest":
-            results.append({
-                **s,
-                "id": "ingest-default",
-                "status": "active",
-                "is_configured": True
-            })
-        else:
-            results.append({
-                **s,
-                "id": None,
-                "status": "not_configured",
-                "is_configured": False
-            })
-    return results
+    model = db.query(ConnectorModel).filter_by(user_id=user.id, type="telegram").first()
+    token = decrypt_token(model.encrypted_tokens) if (model and model.encrypted_tokens) else settings.TELEGRAM_BOT_TOKEN
+
+    is_configured = bool(token)
+    bot_username = None
+    can_read_groups = False
+    if token:
+        res = TelegramConnector().test_connection(token)
+        if res.get("ok"):
+            bot_username = res.get("bot_username")
+            can_read_groups = res.get("can_read_all_group_messages", False)
+
+    return [{
+        "type": "telegram",
+        "name": "Telegram Bot API",
+        "desc": "Official Bot API. Reads group & DM messages, extracts deadlines, syncs your calendar, and sends escalating reminders with Done/Snooze buttons.",
+        "icon": "send",
+        "official": True,
+        "auth_type": "bot_token",
+        "id": model.id if model else None,
+        "status": "active" if is_configured else "not_configured",
+        "is_configured": is_configured,
+        "bot_username": bot_username,
+        "can_read_all_group_messages": can_read_groups,
+        "chat_linked": bool(user.telegram_chat_id or settings.TELEGRAM_CHAT_ID),
+        "last_health_at": model.last_health_at.isoformat() if (model and model.last_health_at) else None
+    }]
+
+@router.post("/connectors/telegram/test-message")
+def send_telegram_test_ping(db: Session = Depends(get_db)):
+    """Send a real test message to the user's linked Telegram chat."""
+    from app.core.security import decrypt_token
+    from app.core.config import settings
+    from app.reminders.notifiers import TelegramNotifier
+
+    user = db.query(User).filter_by(id="default-user").first()
+    model = db.query(ConnectorModel).filter_by(user_id=user.id, type="telegram").first()
+    token = decrypt_token(model.encrypted_tokens) if (model and model.encrypted_tokens) else settings.TELEGRAM_BOT_TOKEN
+    chat_id = user.telegram_chat_id or settings.TELEGRAM_CHAT_ID
+
+    if not token:
+        raise HTTPException(status_code=400, detail="Telegram Bot Token is not configured yet.")
+    if not chat_id:
+        raise HTTPException(status_code=400, detail="No Telegram chat linked yet. Open your bot in Telegram and send /start first!")
+
+    ok = TelegramNotifier().send_text(
+        "✅ *Universal Deadline Agent is LIVE!*\n\nSend or forward any deadline message here (or add me to a group) and I will note it down and add it to your calendar automatically.",
+        chat_id=chat_id,
+        bot_token=token
+    )
+    if not ok:
+        raise HTTPException(status_code=502, detail="Failed to send message via Telegram Bot API.")
+    return {"status": "sent", "chat_id": chat_id}
 
 @router.post("/connectors/{connector_type}/configure")
 def configure_connector(connector_type: str, payload: Dict[str, Any], db: Session = Depends(get_db)):

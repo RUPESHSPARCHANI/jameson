@@ -285,21 +285,21 @@ function initSimulator() {
       text: 'Final report and code repository submission deadline is next Friday 5pm.'
     },
     {
-      source: 'slack',
-      sender: 'Alice Eng',
-      channel: '#dev-sync',
-      text: 'Standup moved to 10:30 tomorrow instead of 9am.'
-    },
-    {
-      source: 'whatsapp',
-      sender: 'Group Admin',
-      channel: 'College Batch 2026',
+      source: 'telegram',
+      sender: 'Class Rep',
+      channel: 'BTech CSE Group',
       text: 'Kal shaam 5 baje tak physics lab manual jama karo sabhi students.'
     },
     {
-      source: 'gmail',
-      sender: 'Academics Office',
-      channel: 'Official Notice',
+      source: 'telegram',
+      sender: 'Project Lead',
+      channel: 'Capstone Team',
+      text: 'Standup moved to 10:30 tomorrow instead of 9am.'
+    },
+    {
+      source: 'telegram',
+      sender: 'Academics',
+      channel: 'Exam Cell',
       text: 'Semester End Examination will commence on 15 Dec 2026 at 9:30 AM.'
     },
     {
@@ -457,57 +457,90 @@ function renderSimulatorOutput(data) {
   }
 }
 
-// ----------------- Tab 4: Connectors -----------------
+// ----------------- Tab 4: Connectors (Telegram-Only) -----------------
 
 async function loadConnectors() {
   const grid = document.getElementById('connectors-grid');
   try {
     const res = await fetch('/v1/connectors');
     const connectors = await res.json();
+    const c = connectors[0];
+    if (!c) return;
 
-    grid.innerHTML = connectors.map(c => {
-      const isConfigured = c.is_configured;
-      const statusBadge = isConfigured
-        ? '<span class="text-[10px] uppercase font-semibold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center space-x-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span><span>Connected</span></span>'
-        : '<span class="text-[10px] uppercase font-semibold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">Needs Setup</span>';
+    const isConfigured = c.is_configured;
+    const statusBadge = isConfigured
+      ? `<span class="text-xs uppercase font-semibold px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center space-x-1.5"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span><span>Connected ${c.bot_username ? '(@' + c.bot_username + ')' : ''}</span></span>`
+      : '<span class="text-xs uppercase font-semibold px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">Needs Bot Token</span>';
 
-      const actionBtn = isConfigured && c.type !== 'ingest'
-        ? `<button onclick="openConfigureModal('${c.type}', '${c.name}')" class="text-xs text-indigo-400 hover:text-indigo-300 underline font-medium">Reconfigure</button>`
-        : (c.type !== 'ingest'
-            ? `<button onclick="openConfigureModal('${c.type}', '${c.name}')" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold shadow-sm transition flex items-center space-x-1"><span>Connect Account</span></button>`
-            : `<span class="text-[11px] text-emerald-400 font-medium">Ready (Zero-setup)</span>`);
+    const chatStatus = c.chat_linked
+      ? '<span class="text-emerald-400 font-semibold">✅ Direct Chat Linked (Ready for reminders & replies)</span>'
+      : '<span class="text-amber-300">⚠️ Open your bot in Telegram and send <code>/start</code> to link your chat for reminders.</span>';
 
-      return `
-        <div class="bg-slate-800/40 border ${isConfigured ? 'border-slate-700/60' : 'border-amber-500/20'} rounded-xl p-5 flex flex-col justify-between hover:border-indigo-500/40 transition">
-          <div>
-            <div class="flex items-center justify-between mb-3">
-              <div class="flex items-center space-x-2">
-                <div class="w-8 h-8 rounded-lg bg-indigo-500/10 flex items-center justify-center text-indigo-400">
-                  <i data-lucide="${c.icon || 'plug'}" class="w-4 h-4"></i>
-                </div>
-                <div>
-                  <h3 class="text-sm font-bold text-white">${c.name}</h3>
-                  <span class="text-[10px] text-slate-400 uppercase font-mono">${c.official ? 'Official Integration' : 'Community Bridge'}</span>
-                </div>
-              </div>
-              ${statusBadge}
+    const groupStatus = isConfigured
+      ? (c.can_read_all_group_messages
+          ? '<span class="text-emerald-400 font-semibold">✅ Group Privacy Mode Disabled (Reads all group messages)</span>'
+          : '<span class="text-amber-300">ℹ️ Group Privacy Mode is ON — to read group chats, send <code>/setprivacy</code> → Disable in <b>@BotFather</b> (or make the bot a Group Admin).</span>')
+      : '';
+
+    grid.innerHTML = `
+      <div class="bg-slate-800/40 border ${isConfigured ? 'border-emerald-500/30' : 'border-amber-500/30'} rounded-xl p-6 space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div class="flex items-center space-x-3">
+            <div class="w-12 h-12 rounded-xl bg-sky-500/15 flex items-center justify-center text-sky-400 border border-sky-500/20">
+              <i data-lucide="send" class="w-6 h-6"></i>
             </div>
-            <p class="text-xs text-slate-400 leading-relaxed mb-4">${c.desc}</p>
+            <div>
+              <h3 class="text-lg font-bold text-white">${c.name}</h3>
+              <p class="text-xs text-slate-400">${c.desc}</p>
+            </div>
           </div>
+          ${statusBadge}
+        </div>
 
-          <div class="pt-3 border-t border-slate-800/80 flex items-center justify-between">
-            <span class="text-[11px] font-mono text-slate-500 truncate">
-              Webhook: <span class="text-slate-400">/webhooks/${c.type}</span>
-            </span>
-            ${actionBtn}
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs bg-slate-900/70 p-4 rounded-lg border border-slate-800">
+          <div>
+            <p class="text-slate-500 uppercase text-[10px] font-semibold mb-1">1. Chat & Reminder Link</p>
+            <p>${isConfigured ? chatStatus : 'Connect your Bot Token first.'}</p>
+          </div>
+          <div>
+            <p class="text-slate-500 uppercase text-[10px] font-semibold mb-1">2. Group Message Reading</p>
+            <p>${isConfigured ? groupStatus : 'Supports both private DMs and Telegram groups.'}</p>
           </div>
         </div>
-      `;
-    }).join('');
+
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800">
+          <span class="text-xs font-mono text-slate-500">Live Polling: Every 4s • Webhook: <span class="text-slate-300">/webhooks/telegram</span></span>
+          <div class="flex items-center space-x-2">
+            ${isConfigured ? `
+              <button onclick="sendTelegramTestPing()" class="px-3.5 py-2 bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/30 rounded-lg text-xs font-semibold transition">
+                Send Test Ping to Telegram
+              </button>
+            ` : ''}
+            <button onclick="openConfigureModal('telegram', 'Telegram Bot API')" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold shadow-sm transition">
+              ${isConfigured ? 'Update Bot Token' : 'Connect Telegram Bot'}
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
 
     if (window.lucide) window.lucide.createIcons();
   } catch (err) {
-    grid.innerHTML = `<p class="text-xs text-rose-400">Error loading connectors status.</p>`;
+    grid.innerHTML = `<p class="text-xs text-rose-400">Error loading Telegram connector status.</p>`;
+  }
+}
+
+async function sendTelegramTestPing() {
+  try {
+    const res = await fetch('/v1/connectors/telegram/test-message', { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.detail || 'Could not send test message.');
+    } else {
+      alert('✅ Test message sent to your Telegram! Check your Telegram app.');
+    }
+  } catch (e) {
+    alert('Error: ' + e.message);
   }
 }
 

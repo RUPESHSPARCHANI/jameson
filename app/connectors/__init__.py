@@ -1,27 +1,16 @@
 from app.connectors.base import BaseConnector
-from app.connectors.telegram import (
-    TelegramConnector, GmailConnector, SlackConnector,
-    WhatsAppConnector, UniversalIngestConnector
-)
+from app.connectors.telegram import TelegramConnector
 
 CONNECTORS = {
     "telegram": TelegramConnector(),
-    "gmail": GmailConnector(),
-    "slack": SlackConnector(),
-    "whatsapp": WhatsAppConnector(),
-    "ingest": UniversalIngestConnector()
 }
 
 def get_connector(connector_type: str) -> BaseConnector:
-    return CONNECTORS.get(connector_type, CONNECTORS["ingest"])
+    return CONNECTORS.get(connector_type, CONNECTORS["telegram"])
 
 __all__ = [
     "BaseConnector",
     "TelegramConnector",
-    "GmailConnector",
-    "SlackConnector",
-    "WhatsAppConnector",
-    "UniversalIngestConnector",
     "CONNECTORS",
     "get_connector"
 ]

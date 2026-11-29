@@ -76,8 +76,9 @@ class ReminderScheduler:
                 if rem.attempt >= 3:
                     rem.status = "error"
 
+        # Always commit — acked/sent/error status changes must persist
+        db.commit()
         if dispatched_count > 0:
-            db.commit()
             logger.info(f"Dispatched {dispatched_count} reminders")
 
         return dispatched_count

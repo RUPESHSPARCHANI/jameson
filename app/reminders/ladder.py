@@ -74,18 +74,20 @@ def schedule_reminders_for_task(
     if time_until_due <= timedelta(hours=0):
         return []
 
-    # Check if due in < 30 mins: immediate reminder
+    # Check if due in < 30 mins: skip DB reminder (queue.py sends immediate alert directly)
+    # Only schedule the overdue +1h nudge so user still gets a follow-up.
     if time_until_due < timedelta(minutes=30):
-        r = ReminderModel(
+        overdue_fire_at = task.due_at + timedelta(hours=1)
+        overdue_r = ReminderModel(
             id=str(uuid.uuid4()),
             task_id=task.id,
-            fire_at=now,
+            fire_at=overdue_fire_at,
             channel=channel,
             status="pending",
             attempt=0
         )
-        db.add(r)
-        created_reminders.append(r)
+        db.add(overdue_r)
+        created_reminders.append(overdue_r)
         db.commit()
         return created_reminders
 

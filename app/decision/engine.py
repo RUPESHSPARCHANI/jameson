@@ -52,11 +52,14 @@ class DecisionEngine:
             except Exception:
                 due_at = None
 
-        # 1b. Validate date is not already expired (PDF Section 10.1: future or recently past)
+        # 1b. Validate date is not already expired (PDF Section 10.1)
+        # If a specific time was given (not all_day), ANY past time (even 5 mins ago today) is already over!
+        # If all_day, allow today's date until 24h past.
         if due_at and item.action == "create":
             now_naive = datetime.now()
             due_naive = due_at.replace(tzinfo=None)
-            if due_naive < (now_naive - timedelta(hours=24)):
+            cutoff = (now_naive - timedelta(hours=24)) if item.all_day else now_naive
+            if due_naive < cutoff:
                 expired_reason = f"Deadline already passed (expired on {due_naive.strftime('%a, %d %b %Y %I:%M %p')})"
                 self._log_audit(db, user.id, "item_expired_skipped", {
                     "reason": expired_reason,

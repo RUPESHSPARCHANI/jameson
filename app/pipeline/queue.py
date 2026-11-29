@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.logging import logger
 from app.core.security import decrypt_token
-from app.models.entities import JobQueue, MessageModel, User, TaskModel, ConnectorModel
+from app.models.entities import JobQueue, MessageModel, User, TaskModel, ConnectorModel, ReminderModel
 from app.models.schemas import UnifiedMessage
 from app.pipeline.filter import should_process_message
 from app.pipeline.files import extract_text_from_file
@@ -52,12 +52,14 @@ def _send_telegram_feedback(db: Session, user: User, unified_msg: UnifiedMessage
                 {"text": "📅 Snooze 1d", "callback_data": f"snooze:{task.id}:24"}
             ]]
         }
+        rems = db.query(ReminderModel).filter_by(task_id=task.id, status="pending").order_by(ReminderModel.fire_at.asc()).all()
+        rem_summary = ", ".join(r.fire_at.strftime("%d %b %I:%M %p") for r in rems[:4]) if rems else "None"
         msg = (
             f"📌 *Noted & Added to Calendar!*\n\n"
             f"📝 *{task.title}*\n"
             f"📅 Due: `{due_display}`\n"
             f"🗓 Calendar: `{task.calendar_provider}`\n"
-            f"⏰ Reminders: 3d, 1d, 3h, 30m"
+            f"⏰ Reminders: `{rem_summary}`"
         )
         telegram_notifier.send_text(msg, chat_id=chat_id, bot_token=token, reply_markup=reply_markup)
     elif action == "update_existing" and task:

@@ -25,6 +25,11 @@ def setup_logger(name: str = "uda") -> logging.Logger:
     logger = logging.getLogger(name)
     logger.setLevel(logging.INFO)
     if not logger.handlers:
+        if hasattr(sys.stdout, "reconfigure"):
+            try:
+                sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
         handler = logging.StreamHandler(sys.stdout)
         handler.setFormatter(logging.Formatter(
             "[%(asctime)s] [%(levelname)s] [%(name)s] %(message)s"

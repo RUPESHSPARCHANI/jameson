@@ -89,3 +89,36 @@ def test_expired_past_deadline_is_ignored(db):
     res = engine.process_item(db, item, msg, user)
     assert res.action == "ignore"
     assert "already passed" in res.reason.lower()
+
+
+def test_same_day_past_time_is_ignored(db):
+    user = db.query(User).filter_by(id="default-user").first()
+    user.mode = "autopilot"
+    db.commit()
+    engine = DecisionEngine()
+
+    msg = UnifiedMessage(
+        id="t-msg-past-5min",
+        user_id=user.id,
+        connector_id="conn-1",
+        source="telegram",
+        channel=ChannelInfo(id="c_test", name="Class"),
+        sender=SenderInfo(id="s1", name="User"),
+        timestamp=datetime.utcnow(),
+        text="Submit test form today at 4:32 PM"
+    )
+
+    past_5_mins = (datetime.now() - timedelta(minutes=5)).isoformat()
+    item = ExtractedItem(
+        action="create",
+        type="deadline",
+        title="Submit test form",
+        due_datetime=past_5_mins,
+        all_day=False,
+        confidence=0.95,
+        source_quote="Submit test form today at 4:32 PM"
+    )
+
+    res = engine.process_item(db, item, msg, user)
+    assert res.action == "ignore"
+    assert "already passed" in res.reason.lower()

@@ -193,6 +193,33 @@ def process_queued_jobs(db: Session, batch_size: int = 10) -> int:
                         db.commit()
                         schedule_reminders_for_task(db, task, user)
                         _send_telegram_feedback(db, user, unified_msg, dec.action, task, item.title, item.due_datetime)
+                        # Imminent deadline (<= 30 min): fire an immediate Telegram alert right now
+                        # instead of waiting for the 10s scheduler poll cycle
+                        if task.due_at:
+                            from zoneinfo import ZoneInfo
+                            tz_name = (user.timezone if user and user.timezone else None) or task.timezone or "Asia/Kolkata"
+                            try:
+                                now_local = datetime.now(ZoneInfo(tz_name)).replace(tzinfo=None)
+                            except Exception:
+                                now_local = datetime.utcnow()
+                            time_until_due = task.due_at - now_local
+                            if timedelta(seconds=0) < time_until_due <= timedelta(minutes=30):
+                                imm_token = _get_telegram_token(db, user)
+                                imm_chat = unified_msg.channel.id if unified_msg.channel and unified_msg.channel.id else (user.telegram_chat_id or settings.TELEGRAM_CHAT_ID)
+                                if imm_token and imm_chat:
+                                    mins_left = int(time_until_due.total_seconds() // 60)
+                                    due_disp = task.due_at.strftime("%I:%M %p")
+                                    imm_markup = {
+                                        "inline_keyboard": [[
+                                            {"text": "✅ Mark Done", "callback_data": f"done:{task.id}"},
+                                            {"text": "⏰ Snooze 2h", "callback_data": f"snooze:{task.id}:2"},
+                                            {"text": "📅 Snooze 1d", "callback_data": f"snooze:{task.id}:24"}
+                                        ]]
+                                    }
+                                    telegram_notifier.send_text(
+                                        f"⚠️ *Due Soon — {mins_left} min left!*\n\n📝 *{task.title}*\n📅 Due: `{due_disp}`",
+                                        chat_id=imm_chat, bot_token=imm_token, reply_markup=imm_markup
+                                    )
                 elif dec.action == "cancel_existing" and dec.target_task_id:
                     task = db.query(TaskModel).filter_by(id=dec.target_task_id).first()
                     if task:

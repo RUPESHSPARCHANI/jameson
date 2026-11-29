@@ -29,7 +29,7 @@ async def background_reminder_worker():
                 db.close()
         except Exception as e:
             logger.error(f"Error in background reminder worker: {e}")
-        await asyncio.sleep(60)
+        await asyncio.sleep(10)
 
 
 async def background_queue_worker():

@@ -165,7 +165,7 @@ class LocalSmartExtractor(BaseLLMProvider):
 
 class GeminiProvider(BaseLLMProvider):
     """Google Gemini API Provider with system_instruction separation & structured JSON output."""
-    def __init__(self, api_key: str, model: str = "gemini-2.5-flash"):
+    def __init__(self, api_key: str, model: str = "gemini-3.5-flash-lite"):
         self.api_key = api_key
         self.model = model
 

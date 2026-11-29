@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Optional, List, Literal, Any, Dict
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 # ----------------- Unified Message Schemas (PDF Section 6 & 24.1) -----------------
 
@@ -55,6 +55,20 @@ class ExtractedItem(BaseModel):
     ambiguities: List[str] = []
     confidence: float = 1.0
     source_quote: str = ""
+
+    @field_validator("assigned_to", mode="before")
+    @classmethod
+    def normalize_assigned_to(cls, v: Any) -> str:
+        if not v:
+            return "me"
+        s = str(v).strip().lower()
+        if s in ("user", "self", "me", "i"):
+            return "me"
+        if s in ("everyone", "all", "group", "students"):
+            return "everyone"
+        if s == "someone_else":
+            return "someone_else"
+        return "unknown"
 
 class ExtractionResponse(BaseModel):
     items: List[ExtractedItem] = []

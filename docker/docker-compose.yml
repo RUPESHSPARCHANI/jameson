@@ -1,30 +1,19 @@
-version: '3.8'
-
 services:
   api:
     build:
       context: ..
       dockerfile: docker/Dockerfile
+    container_name: universal-deadline-agent
+    restart: unless-stopped
     ports:
       - "8000:8000"
+    env_file:
+      - ../.env
     environment:
       - ENVIRONMENT=production
-      - DATABASE_URL=postgresql://uda:udapassword@postgres:5432/deadline_agent
-      - DEFAULT_TIMEZONE=Asia/Kolkata
-    depends_on:
-      - postgres
-
-  postgres:
-    image: postgres:15-alpine
-    restart: always
-    environment:
-      - POSTGRES_USER=uda
-      - POSTGRES_PASSWORD=udapassword
-      - POSTGRES_DB=deadline_agent
+      - DATABASE_URL=sqlite:////app/data/deadline_agent.db
     volumes:
-      - postgres_data:/var/lib/postgresql/data
-    ports:
-      - "5432:5432"
+      - uda_data:/app/data
 
 volumes:
-  postgres_data:
+  uda_data:

@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from typing import List, Optional
 from sqlalchemy.orm import Session
 
@@ -24,29 +25,35 @@ class ReminderScheduler:
         chat_id = user.telegram_chat_id or settings.TELEGRAM_CHAT_ID
         return token, chat_id
 
+    def _user_now(self, tz_name: Optional[str]) -> datetime:
+        try:
+            return datetime.now(ZoneInfo(tz_name or "Asia/Kolkata")).replace(tzinfo=None)
+        except Exception:
+            return datetime.now()
+
     def poll_and_dispatch_due_reminders(self, db: Session) -> int:
         """
-        Polls for pending reminders where fire_at <= now, delivers them, and marks them as sent.
+        Polls for pending reminders where fire_at <= user local now, delivers them, and marks them as sent.
         """
-        now = datetime.utcnow()
-        due_reminders = (
+        pending_reminders = (
             db.query(ReminderModel)
-            .filter(
-                ReminderModel.status == "pending",
-                ReminderModel.fire_at <= now
-            )
-            .limit(50)
+            .filter(ReminderModel.status == "pending")
+            .limit(100)
             .all()
         )
 
         dispatched_count = 0
-        for rem in due_reminders:
+        for rem in pending_reminders:
             task = db.query(TaskModel).filter(TaskModel.id == rem.task_id).first()
             if not task or task.status != "open":
                 rem.status = "acked"
                 continue
 
             user = db.query(User).filter_by(id=task.user_id).first()
+            now = self._user_now(user.timezone if user else task.timezone)
+            if rem.fire_at > now:
+                continue
+
             is_overdue = bool(task.due_at and (task.due_at < now))
 
             success = False

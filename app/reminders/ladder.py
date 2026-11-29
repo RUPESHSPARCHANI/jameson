@@ -60,7 +60,11 @@ def schedule_reminders_for_task(
     if not task.due_at:
         return []
 
-    now = datetime.utcnow()
+    tz_name = (user.timezone if user and user.timezone else None) or task.timezone or "Asia/Kolkata"
+    try:
+        now = datetime.now(ZoneInfo(tz_name)).replace(tzinfo=None)
+    except Exception:
+        now = datetime.now()
     created_reminders = []
     quiet_start = user.quiet_hours_start if user else "22:00"
     quiet_end = user.quiet_hours_end if user else "08:00"

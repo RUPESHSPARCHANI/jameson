@@ -55,7 +55,8 @@ class DecisionEngine:
         # 1b. Validate date is not already expired (PDF Section 10.1)
         # If a specific time was given (not all_day), ANY past time (even 5 mins ago today) is already over!
         # If all_day, allow today's date until 24h past.
-        if due_at and item.action == "create":
+        # Applies to ALL actions (create, update, cancel) — never accept a past deadline.
+        if due_at:
             now_naive = datetime.now()
             due_naive = due_at.replace(tzinfo=None)
             cutoff = (now_naive - timedelta(hours=24)) if item.all_day else now_naive

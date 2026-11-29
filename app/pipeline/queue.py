@@ -52,8 +52,7 @@ def _send_telegram_feedback(db: Session, user: User, unified_msg: UnifiedMessage
                 {"text": "📅 Snooze 1d", "callback_data": f"snooze:{task.id}:24"}
             ]]
         }
-        rems = db.query(ReminderModel).filter_by(task_id=task.id, status="pending").order_by(ReminderModel.fire_at.asc()).all()
-        rem_summary = ", ".join(r.fire_at.strftime("%d %b %I:%M %p") for r in rems[:4]) if rems else "None"
+        rem_summary = "3d, 1d, 3h, 30m"
         msg = (
             f"📌 *Noted & Added to Calendar!*\n\n"
             f"📝 *{task.title}*\n"

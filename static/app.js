@@ -5,6 +5,7 @@ document.addEventListener('DOMContentLoaded', () => {
     window.lucide.createIcons();
   }
   initTabs();
+  initGlobalSearch();
   initSimulator();
   initModal();
   initConnectorModal();
@@ -14,30 +15,52 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // ----------------- Tab Navigation -----------------
 
+function switchTab(target) {
+  const tabs = document.querySelectorAll('.nav-tab');
+  tabs.forEach(t => {
+    if (t.dataset.tab === target) {
+      t.classList.add('active', 'text-white');
+      t.classList.remove('text-zinc-400');
+    } else {
+      t.classList.remove('active', 'text-white');
+      t.classList.add('text-zinc-400');
+    }
+  });
+
+  document.querySelectorAll('.tab-view').forEach(view => {
+    view.classList.add('hidden');
+  });
+  const activeView = document.getElementById(`view-${target}`);
+  if (activeView) activeView.classList.remove('hidden');
+
+  if (target === 'home') loadTasks();
+  if (target === 'inbox') loadInbox();
+  if (target === 'tasks') loadTasks();
+  if (target === 'connectors') loadConnectors();
+  if (target === 'audit') loadAuditLogs();
+  if (target === 'settings') loadSettings();
+}
+
 function initTabs() {
   const tabs = document.querySelectorAll('.nav-tab');
   tabs.forEach(tab => {
-    tab.addEventListener('click', () => {
-      const target = tab.dataset.tab;
-      tabs.forEach(t => {
-        t.classList.remove('active', 'text-indigo-400', 'bg-indigo-500/10');
-        t.classList.add('text-slate-400');
-      });
-      tab.classList.add('active', 'text-indigo-400', 'bg-indigo-500/10');
-      tab.classList.remove('text-slate-400');
+    tab.addEventListener('click', () => switchTab(tab.dataset.tab));
+  });
+}
 
-      document.querySelectorAll('.tab-view').forEach(view => {
-        view.classList.add('hidden');
-      });
-      const activeView = document.getElementById(`view-${target}`);
-      if (activeView) activeView.classList.remove('hidden');
+function initGlobalSearch() {
+  const input = document.getElementById('global-search');
+  if (!input) return;
 
-      if (target === 'inbox') loadInbox();
-      if (target === 'tasks') loadTasks();
-      if (target === 'connectors') loadConnectors();
-      if (target === 'audit') loadAuditLogs();
-      if (target === 'settings') loadSettings();
-    });
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      input.focus();
+    }
+  });
+
+  input.addEventListener('input', () => {
+    loadTasks(input.value.trim().toLowerCase());
   });
 }
 
@@ -81,10 +104,10 @@ async function loadInbox() {
 
     if (!cards || cards.length === 0) {
       container.innerHTML = `
-        <div class="text-center py-12 bg-slate-800/20 border border-slate-800/80 rounded-xl">
-          <i data-lucide="check-check" class="w-8 h-8 mx-auto text-emerald-400/60 mb-2"></i>
-          <p class="text-sm text-slate-300 font-medium">All caught up!</p>
-          <p class="text-xs text-slate-500 mt-1">No pending confirmation cards awaiting review.</p>
+        <div class="obsidian-card text-center py-14 rounded-2xl">
+          <i data-lucide="inbox" class="w-10 h-10 mx-auto text-zinc-400 mb-3"></i>
+          <p class="text-base text-white font-semibold">All caught up!</p>
+          <p class="text-xs text-zinc-500 mt-1">No pending confirmation cards awaiting review.</p>
         </div>
       `;
       if (window.lucide) window.lucide.createIcons();
@@ -170,18 +193,46 @@ async function rejectConfirmation(id) {
 
 // ----------------- Tab 2: Tasks Table -----------------
 
-async function loadTasks() {
+async function loadTasks(searchQuery = '') {
   const statusFilter = document.getElementById('filter-task-status').value;
   const tbody = document.getElementById('tasks-table-body');
+  const homePreview = document.getElementById('home-tasks-preview');
   try {
     const url = statusFilter ? `/v1/tasks?status=${statusFilter}` : '/v1/tasks';
     const res = await fetch(url);
-    const tasks = await res.json();
+    let tasks = await res.json();
+
+    if (searchQuery) {
+      tasks = tasks.filter(t =>
+        (t.title || '').toLowerCase().includes(searchQuery) ||
+        (t.source_quote || '').toLowerCase().includes(searchQuery) ||
+        (t.source_channel || '').toLowerCase().includes(searchQuery)
+      );
+    }
+
+    if (homePreview) {
+      if (!tasks || tasks.length === 0) {
+        homePreview.innerHTML = `<p class="text-zinc-500 py-3">No upcoming deadlines yet. Forward a message to your Telegram bot or add one above.</p>`;
+      } else {
+        homePreview.innerHTML = tasks.slice(0, 4).map(t => {
+          const dueStr = t.due_at ? new Date(t.due_at).toLocaleString() : 'TBD';
+          return `
+            <div class="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/[0.06]">
+              <div class="min-w-0 pr-3">
+                <p class="text-xs font-semibold text-white truncate">${t.title}</p>
+                <p class="text-[11px] text-zinc-500 truncate">${t.source_channel || 'Direct'}</p>
+              </div>
+              <span class="text-[11px] font-mono text-zinc-300 shrink-0">${dueStr}</span>
+            </div>
+          `;
+        }).join('');
+      }
+    }
 
     if (!tasks || tasks.length === 0) {
       tbody.innerHTML = `
         <tr>
-          <td colspan="6" class="text-center py-8 text-xs text-slate-500">
+          <td colspan="6" class="text-center py-10 text-xs text-zinc-500">
             No deadlines found matching filter.
           </td>
         </tr>
@@ -192,43 +243,41 @@ async function loadTasks() {
     tbody.innerHTML = tasks.map(t => {
       const isDone = t.status === 'done';
       const dueStr = t.due_at ? new Date(t.due_at).toLocaleString() : 'All-day / Unspecified';
-      const typeBadge = t.type === 'exam' 
-        ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
-        : (t.type === 'meeting' ? 'bg-amber-500/20 text-amber-300 border-amber-500/30' : 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30');
+      const typeBadge = 'bg-white/[0.06] text-zinc-200 border-white/15';
 
       return `
-        <tr class="hover:bg-slate-800/40 transition">
-          <td class="px-4 py-3">
-            <div class="font-semibold ${isDone ? 'line-through text-slate-500' : 'text-slate-100'}">${t.title}</div>
-            <div class="text-[11px] text-slate-500 truncate max-w-xs italic">"${t.source_quote || ''}"</div>
+        <tr class="hover:bg-white/[0.03] transition">
+          <td class="px-5 py-3.5">
+            <div class="font-semibold ${isDone ? 'line-through text-zinc-500' : 'text-white'}">${t.title}</div>
+            <div class="text-[11px] text-zinc-500 truncate max-w-xs italic">"${t.source_quote || ''}"</div>
           </td>
-          <td class="px-4 py-3">
-            <span class="text-[10px] uppercase font-semibold px-2 py-0.5 rounded border ${typeBadge}">${t.type}</span>
+          <td class="px-4 py-3.5">
+            <span class="text-[10px] uppercase font-semibold px-2.5 py-0.5 rounded-full border ${typeBadge}">${t.type}</span>
           </td>
-          <td class="px-4 py-3 text-xs text-slate-300 font-mono">
+          <td class="px-4 py-3.5 text-xs text-zinc-300 font-mono">
             ${dueStr}
           </td>
-          <td class="px-4 py-3 text-xs text-slate-400">
+          <td class="px-4 py-3.5 text-xs text-zinc-400">
             ${t.source_channel || 'Direct'}
           </td>
-          <td class="px-4 py-3 text-xs">
+          <td class="px-4 py-3.5 text-xs">
             <span class="inline-flex items-center space-x-1 text-emerald-400">
               <i data-lucide="calendar" class="w-3.5 h-3.5"></i>
-              <span>${t.calendar_provider || 'Google'}</span>
+              <span>${t.calendar_provider || 'local_ics'}</span>
             </span>
           </td>
-          <td class="px-4 py-3 text-right space-x-1">
+          <td class="px-5 py-3.5 text-right space-x-1">
             ${!isDone ? `
-              <button onclick="markTaskDone('${t.id}')" title="Mark Done" class="p-1.5 text-slate-400 hover:text-emerald-400 rounded hover:bg-slate-700/50">
+              <button onclick="markTaskDone('${t.id}')" title="Mark Done" class="p-1.5 text-zinc-400 hover:text-emerald-400 rounded-lg hover:bg-white/[0.06]">
                 <i data-lucide="check" class="w-4 h-4"></i>
               </button>
-              <button onclick="snoozeTask('${t.id}', 24)" title="Snooze 24h" class="p-1.5 text-slate-400 hover:text-amber-400 rounded hover:bg-slate-700/50">
+              <button onclick="snoozeTask('${t.id}', 24)" title="Snooze 24h" class="p-1.5 text-zinc-400 hover:text-amber-300 rounded-lg hover:bg-white/[0.06]">
                 <i data-lucide="clock-4" class="w-4 h-4"></i>
               </button>
             ` : `
-              <span class="text-xs text-emerald-500 font-semibold mr-2">Done</span>
+              <span class="text-xs text-emerald-400 font-semibold mr-2">Done</span>
             `}
-            <button onclick="deleteTask('${t.id}')" title="Delete" class="p-1.5 text-slate-500 hover:text-rose-400 rounded hover:bg-slate-700/50">
+            <button onclick="deleteTask('${t.id}')" title="Delete" class="p-1.5 text-zinc-500 hover:text-rose-400 rounded-lg hover:bg-white/[0.06]">
               <i data-lucide="trash-2" class="w-4 h-4"></i>
             </button>
           </td>
@@ -483,41 +532,41 @@ async function loadConnectors() {
       : '';
 
     grid.innerHTML = `
-      <div class="bg-slate-800/40 border ${isConfigured ? 'border-emerald-500/30' : 'border-amber-500/30'} rounded-xl p-6 space-y-5">
+      <div class="obsidian-card rounded-2xl p-6 space-y-5">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div class="flex items-center space-x-3">
-            <div class="w-12 h-12 rounded-xl bg-sky-500/15 flex items-center justify-center text-sky-400 border border-sky-500/20">
+          <div class="flex items-center space-x-3.5">
+            <div class="w-12 h-12 rounded-2xl bg-white/[0.06] border border-white/15 flex items-center justify-center text-white">
               <i data-lucide="send" class="w-6 h-6"></i>
             </div>
             <div>
               <h3 class="text-lg font-bold text-white">${c.name}</h3>
-              <p class="text-xs text-slate-400">${c.desc}</p>
+              <p class="text-xs text-zinc-400">${c.desc}</p>
             </div>
           </div>
           ${statusBadge}
         </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs bg-slate-900/70 p-4 rounded-lg border border-slate-800">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs bg-black/50 p-4 rounded-xl border border-white/[0.07]">
           <div>
-            <p class="text-slate-500 uppercase text-[10px] font-semibold mb-1">1. Chat & Reminder Link</p>
+            <p class="text-zinc-500 uppercase text-[10px] font-semibold mb-1">1. Chat & Reminder Link</p>
             <p>${isConfigured ? chatStatus : 'Connect your Bot Token first.'}</p>
           </div>
           <div>
-            <p class="text-slate-500 uppercase text-[10px] font-semibold mb-1">2. Group Message Reading</p>
+            <p class="text-zinc-500 uppercase text-[10px] font-semibold mb-1">2. Group Message Reading</p>
             <p>${isConfigured ? groupStatus : 'Supports both private DMs and Telegram groups.'}</p>
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800">
-          <span class="text-xs font-mono text-slate-500">Live Polling: Every 4s • Webhook: <span class="text-slate-300">/webhooks/telegram</span></span>
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.07]">
+          <span class="text-xs font-mono text-zinc-500">Live Polling: Every 4s • Webhook: <span class="text-zinc-300">/webhooks/telegram</span></span>
           <div class="flex items-center space-x-2">
             ${isConfigured ? `
-              <button onclick="sendTelegramTestPing()" class="px-3.5 py-2 bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/30 rounded-lg text-xs font-semibold transition">
-                Send Test Ping to Telegram
+              <button onclick="sendTelegramTestPing()" class="px-4 py-2 bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 border border-white/15 rounded-full text-xs font-semibold transition">
+                Send Test Ping
               </button>
             ` : ''}
-            <button onclick="openConfigureModal('telegram', 'Telegram Bot API')" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold shadow-sm transition">
-              ${isConfigured ? 'Update Bot Token' : 'Connect Telegram Bot'}
+            <button onclick="openConfigureModal('telegram', 'Telegram Bot API')" class="px-5 py-2 bg-white hover:bg-zinc-200 text-black rounded-full text-xs font-semibold shadow-sm transition">
+              ${isConfigured ? 'Update Bot Token →' : 'Connect Telegram Bot →'}
             </button>
           </div>
         </div>

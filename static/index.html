@@ -1,439 +1,493 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Universal Deadline Agent</title>
-  <!-- Tailwind CSS -->
+  <title>UDA • Universal Deadline Agent</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          colors: {
-            brand: {
-              50: '#eef2ff',
-              100: '#e0e7ff',
-              500: '#6366f1',
-              600: '#4f46e5',
-              700: '#4338ca',
-            }
-          }
-        }
-      }
-    }
-  </script>
   <link rel="stylesheet" href="/static/style.css">
-  <!-- Lucide Icons -->
   <script src="https://unpkg.com/lucide@latest"></script>
 </head>
-<body class="bg-slate-900 text-slate-100 min-h-screen flex flex-col font-sans antialiased">
+<body class="min-h-screen flex antialiased selection:bg-white/20 selection:text-white">
 
-  <!-- Navbar -->
-  <header class="border-b border-slate-800 bg-slate-950/80 backdrop-blur sticky top-0 z-50">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-      <div class="flex items-center space-x-3">
-        <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 to-violet-500 flex items-center justify-center text-white shadow-lg shadow-indigo-500/20">
-          <i data-lucide="calendar-clock" class="w-6 h-6"></i>
+  <!-- Left Fixed Sidebar -->
+  <aside class="w-56 md:w-60 bg-[#0b0b0e] border-r border-white/[0.08] flex flex-col justify-between shrink-0 sticky top-0 h-screen">
+    <div>
+      <!-- Brand Header -->
+      <div class="px-5 py-6 flex flex-col items-center border-b border-white/[0.06]">
+        <div class="w-11 h-11 rounded-2xl bg-white/[0.06] border border-white/15 flex items-center justify-center text-white shadow-inner mb-2">
+          <i data-lucide="timer" class="w-6 h-6"></i>
         </div>
-        <div>
-          <span class="font-bold text-lg text-white tracking-tight">Universal Deadline Agent</span>
-          <span class="hidden sm:inline-block ml-2 px-2 py-0.5 text-xs font-medium rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">v1.0 • One Brain, Many Plugs</span>
-        </div>
+        <span class="font-bold text-base tracking-[0.22em] text-white">UDA</span>
       </div>
 
-      <!-- Quick Stats in Nav -->
-      <div class="flex items-center space-x-4">
-        <div class="flex items-center space-x-2 text-xs bg-emerald-500/10 border border-emerald-500/30 rounded-lg px-3 py-1.5 shadow-sm shadow-emerald-500/20">
-          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-          <span class="text-slate-300">Mode:</span>
-          <span id="nav-mode-badge" class="font-bold text-emerald-400 uppercase tracking-wider">FULL AUTOPILOT (ZERO CLICKS)</span>
+      <!-- Sidebar Navigation -->
+      <nav class="p-3 space-y-1">
+        <button class="nav-tab active w-full flex items-center space-x-3 px-3.5 py-2.5 text-xs font-medium rounded-xl text-zinc-400 hover:text-white hover:bg-white/[0.05] transition" data-tab="home">
+          <i data-lucide="home" class="w-4 h-4"></i>
+          <span>Home</span>
+        </button>
+
+        <button class="nav-tab w-full flex items-center justify-between px-3.5 py-2.5 text-xs font-medium rounded-xl text-zinc-400 hover:text-white hover:bg-white/[0.05] transition" data-tab="inbox">
+          <span class="flex items-center space-x-3">
+            <i data-lucide="inbox" class="w-4 h-4"></i>
+            <span>Review Inbox</span>
+          </span>
+          <span id="tab-inbox-badge" class="px-1.5 py-0.5 text-[10px] rounded-full bg-white text-black font-bold hidden">0</span>
+        </button>
+
+        <button class="nav-tab w-full flex items-center justify-between px-3.5 py-2.5 text-xs font-medium rounded-xl text-zinc-400 hover:text-white hover:bg-white/[0.05] transition" data-tab="tasks">
+          <span class="flex items-center space-x-3">
+            <i data-lucide="check-square" class="w-4 h-4"></i>
+            <span>Active Tasks</span>
+          </span>
+          <span id="tab-tasks-badge" class="px-1.5 py-0.5 text-[10px] rounded-full bg-white/10 text-zinc-200 font-semibold">0</span>
+        </button>
+
+        <button class="nav-tab w-full flex items-center space-x-3 px-3.5 py-2.5 text-xs font-medium rounded-xl text-zinc-400 hover:text-white hover:bg-white/[0.05] transition" data-tab="simulator">
+          <i data-lucide="git-branch" class="w-4 h-4"></i>
+          <span>Simulator</span>
+        </button>
+
+        <button class="nav-tab w-full flex items-center space-x-3 px-3.5 py-2.5 text-xs font-medium rounded-xl text-zinc-400 hover:text-white hover:bg-white/[0.05] transition" data-tab="connectors">
+          <i data-lucide="send" class="w-4 h-4"></i>
+          <span>Connectors</span>
+        </button>
+
+        <button class="nav-tab w-full flex items-center space-x-3 px-3.5 py-2.5 text-xs font-medium rounded-xl text-zinc-400 hover:text-white hover:bg-white/[0.05] transition" data-tab="audit">
+          <i data-lucide="file-text" class="w-4 h-4"></i>
+          <span>Audit Log</span>
+        </button>
+
+        <button class="nav-tab w-full flex items-center space-x-3 px-3.5 py-2.5 text-xs font-medium rounded-xl text-zinc-400 hover:text-white hover:bg-white/[0.05] transition" data-tab="settings">
+          <i data-lucide="settings" class="w-4 h-4"></i>
+          <span>Settings</span>
+        </button>
+      </nav>
+    </div>
+
+    <!-- Bottom User Profile -->
+    <div class="p-3 border-t border-white/[0.06]">
+      <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-white/[0.04] border border-white/[0.06]">
+        <div class="flex items-center space-x-2.5">
+          <div class="w-7 h-7 rounded-full bg-gradient-to-tr from-zinc-600 to-zinc-300 flex items-center justify-center text-black font-bold text-xs">
+            R
+          </div>
+          <div class="leading-tight">
+            <p class="text-xs font-semibold text-white">Rupesh</p>
+            <p class="text-[10px] text-zinc-500">Telegram Live</p>
+          </div>
         </div>
-        <button id="btn-quick-ingest" class="flex items-center space-x-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium px-3 py-2 rounded-lg transition shadow-md shadow-indigo-600/30">
-          <i data-lucide="plus-circle" class="w-4 h-4"></i>
+        <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-zinc-500"></i>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Right Main Area -->
+  <div class="flex-1 flex flex-col min-w-0">
+
+    <!-- Top Header Bar -->
+    <header class="h-16 border-b border-white/[0.08] bg-[#070709]/90 backdrop-blur sticky top-0 z-40 px-6 flex items-center justify-between gap-4">
+      <!-- Global Search -->
+      <div class="relative w-full max-w-md">
+        <i data-lucide="search" class="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+        <input id="global-search" type="text" placeholder="Search deadlines, quotes, or logs..." class="w-full bg-white/[0.04] border border-white/[0.08] rounded-xl pl-10 pr-16 py-2 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-white/25 transition">
+        <span class="hidden sm:inline-block absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono text-zinc-500 bg-white/[0.06] px-1.5 py-0.5 rounded border border-white/[0.08]">Ctrl + K</span>
+      </div>
+
+      <!-- Right Controls -->
+      <div class="flex items-center space-x-3 shrink-0">
+        <div class="hidden sm:flex items-center space-x-2 text-xs bg-white/[0.04] border border-white/[0.08] rounded-full px-3.5 py-1.5">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          <span class="text-zinc-400">Mode:</span>
+          <span id="nav-mode-badge" class="font-semibold text-white uppercase tracking-wider">AUTOPILOT</span>
+        </div>
+
+        <button id="btn-quick-ingest" class="flex items-center space-x-1.5 bg-white hover:bg-zinc-200 text-black text-xs font-semibold px-4 py-2 rounded-full transition shadow-lg shadow-white/10">
+          <i data-lucide="plus" class="w-3.5 h-3.5"></i>
           <span>Add Deadline</span>
         </button>
       </div>
-    </div>
-  </header>
+    </header>
 
-  <!-- Navigation Tabs -->
-  <div class="border-b border-slate-800 bg-slate-900/50">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex space-x-1 sm:space-x-8 overflow-x-auto py-2">
-      <button class="nav-tab active flex items-center space-x-2 px-3 py-2 text-sm font-medium rounded-lg text-indigo-400 bg-indigo-500/10" data-tab="inbox">
-        <i data-lucide="inbox" class="w-4 h-4"></i>
-        <span>Review Inbox</span>
-        <span id="tab-inbox-badge" class="ml-1.5 px-2 py-0.2 text-xs rounded-full bg-indigo-600 text-white hidden">0</span>
-      </button>
+    <!-- Main Content Container -->
+    <main class="p-6 max-w-6xl w-full mx-auto flex-1 space-y-6">
 
-      <button class="nav-tab flex items-center space-x-2 px-3 py-2 text-sm font-medium rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/50 transition" data-tab="tasks">
-        <i data-lucide="check-square" class="w-4 h-4"></i>
-        <span>Active Tasks & Deadlines</span>
-        <span id="tab-tasks-badge" class="ml-1.5 px-2 py-0.2 text-xs rounded-full bg-slate-800 text-slate-300">0</span>
-      </button>
-
-      <button class="nav-tab flex items-center space-x-2 px-3 py-2 text-sm font-medium rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/50 transition" data-tab="simulator">
-        <i data-lucide="play-circle" class="w-4 h-4"></i>
-        <span>Pipeline Simulator</span>
-      </button>
-
-      <button class="nav-tab flex items-center space-x-2 px-3 py-2 text-sm font-medium rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/50 transition" data-tab="connectors">
-        <i data-lucide="plug-2" class="w-4 h-4"></i>
-        <span>Connectors</span>
-      </button>
-
-      <button class="nav-tab flex items-center space-x-2 px-3 py-2 text-sm font-medium rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/50 transition" data-tab="audit">
-        <i data-lucide="file-text" class="w-4 h-4"></i>
-        <span>Audit Log</span>
-      </button>
-
-      <button class="nav-tab flex items-center space-x-2 px-3 py-2 text-sm font-medium rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/50 transition" data-tab="settings">
-        <i data-lucide="settings" class="w-4 h-4"></i>
-        <span>Settings & Privacy</span>
-      </button>
-    </div>
-  </div>
-
-  <!-- Main Content Container -->
-  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-1 w-full">
-
-    <!-- KPI Summary Cards -->
-    <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
-      <div class="bg-slate-800/40 border border-slate-800 rounded-xl p-4 flex items-center justify-between">
-        <div>
-          <p class="text-xs font-medium text-slate-400 uppercase tracking-wider">Pending Review</p>
-          <p id="stat-pending" class="text-2xl font-bold text-amber-400 mt-1">0</p>
+      <!-- KPI Summary Cards (Always Visible on Top) -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="obsidian-card rounded-2xl p-4 flex items-center justify-between">
+          <div>
+            <p class="text-[10px] font-semibold text-zinc-400 uppercase tracking-widest">Pending Review</p>
+            <p id="stat-pending" class="text-2xl font-bold text-white mt-1.5">0</p>
+          </div>
+          <div class="w-10 h-10 rounded-xl bg-white/[0.05] border border-white/10 flex items-center justify-center text-zinc-300">
+            <i data-lucide="inbox" class="w-5 h-5"></i>
+          </div>
         </div>
-        <div class="w-10 h-10 rounded-lg bg-amber-500/10 flex items-center justify-center text-amber-400">
-          <i data-lucide="alert-circle" class="w-5 h-5"></i>
+
+        <div class="obsidian-card rounded-2xl p-4 flex items-center justify-between">
+          <div>
+            <p class="text-[10px] font-semibold text-zinc-400 uppercase tracking-widest">Open Deadlines</p>
+            <p id="stat-open" class="text-2xl font-bold text-white mt-1.5">0</p>
+          </div>
+          <div class="w-10 h-10 rounded-xl bg-white/[0.05] border border-white/10 flex items-center justify-center text-zinc-300">
+            <i data-lucide="calendar-clock" class="w-5 h-5"></i>
+          </div>
+        </div>
+
+        <div class="obsidian-card rounded-2xl p-4 flex items-center justify-between">
+          <div>
+            <p class="text-[10px] font-semibold text-zinc-400 uppercase tracking-widest">Completed Tasks</p>
+            <p id="stat-done" class="text-2xl font-bold text-white mt-1.5">0</p>
+          </div>
+          <div class="w-10 h-10 rounded-xl bg-white/[0.05] border border-white/10 flex items-center justify-center text-zinc-300">
+            <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+          </div>
+        </div>
+
+        <div class="obsidian-card rounded-2xl p-4 flex items-center justify-between">
+          <div>
+            <p class="text-[10px] font-semibold text-zinc-400 uppercase tracking-widest">Calendar Feed</p>
+            <button id="btn-copy-ics" class="text-xs text-white hover:text-zinc-300 font-medium underline underline-offset-4 mt-2.5 inline-flex items-center space-x-1">
+              <span>Copy Webcal/ICS URL</span>
+              <i data-lucide="arrow-right" class="w-3 h-3"></i>
+            </button>
+          </div>
+          <div class="w-10 h-10 rounded-xl bg-white/[0.05] border border-white/10 flex items-center justify-center text-zinc-300">
+            <i data-lucide="calendar" class="w-5 h-5"></i>
+          </div>
         </div>
       </div>
 
-      <div class="bg-slate-800/40 border border-slate-800 rounded-xl p-4 flex items-center justify-between">
-        <div>
-          <p class="text-xs font-medium text-slate-400 uppercase tracking-wider">Open Deadlines</p>
-          <p id="stat-open" class="text-2xl font-bold text-indigo-400 mt-1">0</p>
-        </div>
-        <div class="w-10 h-10 rounded-lg bg-indigo-500/10 flex items-center justify-center text-indigo-400">
-          <i data-lucide="clock" class="w-5 h-5"></i>
-        </div>
-      </div>
+      <!-- TAB 0: HOME (Hero Banner + Quick Overview) -->
+      <section id="view-home" class="tab-view space-y-6">
+        <div class="hero-banner rounded-3xl p-8 md:p-10 flex flex-col md:flex-row items-center justify-between gap-6">
+          <div class="hero-wave"></div>
+          <div class="relative z-10 space-y-4 max-w-xl">
+            <span class="inline-block px-3 py-1 rounded-full bg-white/[0.07] border border-white/15 text-[11px] font-medium text-zinc-300">
+              v1.0 • One Brain, Many Plugs
+            </span>
+            <h1 class="font-display text-3xl md:text-5xl font-bold text-white leading-tight tracking-tight">
+              Universal<br>Deadline Agent
+            </h1>
+            <p class="text-sm text-zinc-400">
+              Automate. Track. Never Miss a Deadline. Connected live to your Telegram Bot & Calendar.
+            </p>
+            <div class="flex flex-wrap items-center gap-3 pt-2">
+              <button onclick="switchTab('simulator')" class="px-5 py-2.5 bg-white hover:bg-zinc-200 text-black text-xs font-semibold rounded-full transition flex items-center space-x-2 shadow-lg shadow-white/10">
+                <i data-lucide="play" class="w-3.5 h-3.5 fill-current"></i>
+                <span>Open Pipeline Simulator</span>
+              </button>
+              <a href="/docs" target="_blank" class="px-5 py-2.5 bg-white/[0.06] hover:bg-white/[0.12] text-white border border-white/15 text-xs font-medium rounded-full transition flex items-center space-x-1.5">
+                <span>View API Docs</span>
+                <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+              </a>
+            </div>
+          </div>
 
-      <div class="bg-slate-800/40 border border-slate-800 rounded-xl p-4 flex items-center justify-between">
-        <div>
-          <p class="text-xs font-medium text-slate-400 uppercase tracking-wider">Completed Tasks</p>
-          <p id="stat-done" class="text-2xl font-bold text-emerald-400 mt-1">0</p>
-        </div>
-        <div class="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-400">
-          <i data-lucide="check-circle-2" class="w-5 h-5"></i>
-        </div>
-      </div>
-
-      <div class="bg-slate-800/40 border border-slate-800 rounded-xl p-4 flex items-center justify-between">
-        <div>
-          <p class="text-xs font-medium text-slate-400 uppercase tracking-wider">Calendar Feed</p>
-          <button id="btn-copy-ics" class="text-xs text-indigo-400 hover:text-indigo-300 font-semibold underline mt-2 block">Copy Webcal/ICS URL</button>
-        </div>
-        <div class="w-10 h-10 rounded-lg bg-violet-500/10 flex items-center justify-center text-violet-400">
-          <i data-lucide="calendar" class="w-5 h-5"></i>
-        </div>
-      </div>
-    </div>
-
-    <!-- TAB 1: INBOX / REVIEW (PDF Section 14.1) -->
-    <section id="view-inbox" class="tab-view space-y-6">
-      <div class="flex items-center justify-between">
-        <div>
-          <h2 class="text-xl font-bold text-white">Review Inbox</h2>
-          <p class="text-xs text-slate-400">Items requiring human review (Bypassed automatically in Full Autopilot mode).</p>
-        </div>
-        <div class="flex items-center space-x-2">
-          <button id="btn-auto-approve-all" class="flex items-center space-x-1 text-xs text-emerald-300 hover:text-white px-3 py-1.5 bg-emerald-600/30 hover:bg-emerald-600 rounded-lg border border-emerald-500/40 transition">
-            <i data-lucide="zap" class="w-3.5 h-3.5"></i>
-            <span>Auto-Add All to Calendar</span>
-          </button>
-          <button id="btn-refresh-inbox" class="flex items-center space-x-1 text-xs text-slate-400 hover:text-white px-3 py-1.5 bg-slate-800 rounded-lg border border-slate-700">
-            <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i>
-            <span>Refresh</span>
-          </button>
-        </div>
-      </div>
-
-      <div id="inbox-cards-list" class="space-y-4">
-        <!-- Rendered dynamically -->
-      </div>
-    </section>
-
-    <!-- TAB 2: TASKS & DEADLINES (PDF Section 14.1) -->
-    <section id="view-tasks" class="tab-view hidden space-y-6">
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 class="text-xl font-bold text-white">Upcoming & Active Deadlines</h2>
-          <p class="text-xs text-slate-400">Synchronized with Google Calendar and local reminder scheduler.</p>
+          <!-- Decorative Minimalist Stopwatch Visual -->
+          <div class="relative z-10 hidden md:flex items-center justify-center pr-4">
+            <div class="w-40 h-40 rounded-full bg-white/[0.03] border border-white/15 flex items-center justify-center shadow-2xl shadow-black">
+              <div class="w-28 h-28 rounded-full bg-white/[0.04] border border-white/20 flex items-center justify-center">
+                <i data-lucide="timer" class="w-14 h-14 text-zinc-200 stroke-[1.25]"></i>
+              </div>
+            </div>
+          </div>
         </div>
 
-        <div class="flex items-center space-x-2">
-          <select id="filter-task-status" class="bg-slate-800 border border-slate-700 text-xs rounded-lg px-3 py-1.5 text-slate-200">
+        <!-- Home Quick Active Deadlines Preview -->
+        <div class="obsidian-card rounded-2xl p-5 space-y-4">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center space-x-2">
+              <i data-lucide="calendar-days" class="w-4 h-4 text-zinc-400"></i>
+              <h2 class="text-sm font-semibold text-white">Upcoming Deadlines Snapshot</h2>
+            </div>
+            <button onclick="switchTab('tasks')" class="text-xs text-zinc-400 hover:text-white transition">View all →</button>
+          </div>
+          <div id="home-tasks-preview" class="space-y-2 text-xs text-zinc-400">
+            Loading...
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 1: INBOX / REVIEW -->
+      <section id="view-inbox" class="tab-view hidden space-y-5">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="text-xl font-bold text-white">Review Inbox</h2>
+            <p class="text-xs text-zinc-400">Items requiring human review (bypassed automatically in Full Autopilot mode).</p>
+          </div>
+          <div class="flex items-center space-x-2">
+            <button id="btn-auto-approve-all" class="flex items-center space-x-1.5 text-xs text-black font-semibold px-3.5 py-2 bg-white hover:bg-zinc-200 rounded-full transition">
+              <i data-lucide="zap" class="w-3.5 h-3.5"></i>
+              <span>Auto-Add All</span>
+            </button>
+            <button id="btn-refresh-inbox" class="flex items-center space-x-1.5 text-xs text-zinc-300 hover:text-white px-3.5 py-2 bg-white/[0.05] rounded-full border border-white/10">
+              <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i>
+              <span>Refresh</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="inbox-cards-list" class="space-y-4"></div>
+      </section>
+
+      <!-- TAB 2: TASKS & DEADLINES -->
+      <section id="view-tasks" class="tab-view hidden space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 class="text-xl font-bold text-white">Upcoming & Active Deadlines</h2>
+            <p class="text-xs text-zinc-400">Synchronized with Calendar feed and local reminder scheduler.</p>
+          </div>
+
+          <select id="filter-task-status" class="bg-[#111115] border border-white/10 text-xs rounded-full px-4 py-2 text-zinc-200 focus:outline-none">
             <option value="open">Status: Open</option>
             <option value="done">Status: Completed</option>
             <option value="cancelled">Status: Cancelled</option>
             <option value="">Status: All</option>
           </select>
         </div>
-      </div>
 
-      <div id="tasks-table-container" class="bg-slate-800/30 border border-slate-800 rounded-xl overflow-hidden">
-        <table class="w-full text-left text-sm text-slate-300">
-          <thead class="bg-slate-800/60 text-xs uppercase text-slate-400 font-semibold border-b border-slate-800">
-            <tr>
-              <th class="px-4 py-3">Task / Deadline</th>
-              <th class="px-4 py-3">Type</th>
-              <th class="px-4 py-3">Due Date & Time</th>
-              <th class="px-4 py-3">Source Channel</th>
-              <th class="px-4 py-3">Calendar Sync</th>
-              <th class="px-4 py-3 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody id="tasks-table-body" class="divide-y divide-slate-800/50">
-            <!-- Rendered dynamically -->
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- TAB 3: PIPELINE SIMULATOR (Live Multi-stage Tester) -->
-    <section id="view-simulator" class="tab-view hidden space-y-6">
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-gradient-to-r from-emerald-950/40 to-slate-900 p-4 rounded-xl border border-emerald-500/30">
-        <div>
-          <div class="flex items-center space-x-2">
-            <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
-            <h2 class="text-base font-bold text-white">Autonomous Hands-Free Stream</h2>
-          </div>
-          <p class="text-xs text-slate-300 mt-0.5">Let incoming messages from connected channels flow automatically into your calendar with 0 clicks.</p>
+        <div class="obsidian-card rounded-2xl overflow-hidden">
+          <table class="w-full text-left text-sm text-zinc-300">
+            <thead class="bg-white/[0.03] text-[10px] uppercase tracking-wider text-zinc-400 font-semibold border-b border-white/[0.08]">
+              <tr>
+                <th class="px-5 py-3.5">Task / Deadline</th>
+                <th class="px-4 py-3.5">Type</th>
+                <th class="px-4 py-3.5">Due Date & Time</th>
+                <th class="px-4 py-3.5">Source</th>
+                <th class="px-4 py-3.5">Calendar</th>
+                <th class="px-5 py-3.5 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="tasks-table-body" class="divide-y divide-white/[0.05]"></tbody>
+          </table>
         </div>
-        <button id="btn-toggle-auto-stream" class="flex items-center space-x-2 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs px-4 py-2.5 rounded-lg transition shadow-lg shadow-emerald-600/30">
-          <i data-lucide="play" class="w-4 h-4"></i>
-          <span id="auto-stream-label">Start Autonomous Stream</span>
-        </button>
-      </div>
+      </section>
 
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <!-- Input Form -->
-        <div class="lg:col-span-5 bg-slate-800/30 border border-slate-800 rounded-xl p-5 space-y-4">
-          <h3 class="text-sm font-semibold text-slate-200">1. Simulate Incoming Message</h3>
-          
-          <div>
-            <label class="block text-xs font-medium text-slate-400 mb-1">Source Platform</label>
-            <select id="sim-source" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200">
-              <option value="telegram">Telegram (Class/Work Group)</option>
-              <option value="whatsapp">WhatsApp (Group Forward)</option>
-              <option value="gmail">Gmail (Email / Syllabus)</option>
-              <option value="slack">Slack (#announcements)</option>
-              <option value="ingest">Universal Share-to-App</option>
-            </select>
-          </div>
-
-          <div class="grid grid-cols-2 gap-3">
-            <div>
-              <label class="block text-xs font-medium text-slate-400 mb-1">Sender</label>
-              <input id="sim-sender" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200" value="Prof. Rao">
+      <!-- TAB 3: PIPELINE SIMULATOR -->
+      <section id="view-simulator" class="tab-view hidden space-y-6">
+        <div class="obsidian-card rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div class="flex items-center space-x-3">
+            <div class="w-10 h-10 rounded-xl bg-white/[0.06] border border-white/10 flex items-center justify-center text-white">
+              <i data-lucide="zap" class="w-5 h-5"></i>
             </div>
             <div>
-              <label class="block text-xs font-medium text-slate-400 mb-1">Channel Name</label>
-              <input id="sim-channel" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200" value="CS50-Announcements">
+              <h2 class="text-sm font-bold text-white">Autonomous Hands-Free Stream</h2>
+              <p class="text-xs text-zinc-400">Simulate incoming Telegram messages flowing automatically into your calendar with 0 clicks.</p>
             </div>
           </div>
-
-          <div>
-            <label class="block text-xs font-medium text-slate-400 mb-1">Message Text</label>
-            <textarea id="sim-text" rows="4" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200 font-mono" placeholder="e.g. Please submit the project report by next Friday 5pm sharp."></textarea>
-          </div>
-
-          <div class="flex items-center space-x-2">
-            <button id="btn-run-sim" class="flex-1 bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-xs py-2.5 px-4 rounded-lg transition flex items-center justify-center space-x-2 shadow-lg shadow-indigo-600/30">
-              <i data-lucide="play" class="w-4 h-4"></i>
-              <span>Process Through Pipeline</span>
-            </button>
-            <button id="btn-quick-sample" class="bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs py-2.5 px-3 rounded-lg border border-slate-700">
-              Preset Sample
-            </button>
-          </div>
+          <button id="btn-toggle-auto-stream" class="flex items-center space-x-2 bg-white hover:bg-zinc-200 text-black font-semibold text-xs px-4 py-2.5 rounded-full transition shrink-0">
+            <i data-lucide="play" class="w-3.5 h-3.5 fill-current"></i>
+            <span id="auto-stream-label">Start Stream</span>
+          </button>
         </div>
 
-        <!-- Pipeline Stages Breakdown -->
-        <div class="lg:col-span-7 bg-slate-800/30 border border-slate-800 rounded-xl p-5 space-y-4">
-          <h3 class="text-sm font-semibold text-slate-200">2. Pipeline Execution Inspector</h3>
-          
-          <div id="sim-output-empty" class="text-center py-16 text-slate-500 text-xs">
-            <i data-lucide="git-branch" class="w-8 h-8 mx-auto mb-2 opacity-40"></i>
-            Run a simulation to inspect the 5 stages of the Universal Deadline pipeline.
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <!-- Input Form -->
+          <div class="lg:col-span-5 obsidian-card rounded-2xl p-5 space-y-4">
+            <h3 class="text-sm font-semibold text-white">1. Simulate Incoming Message</h3>
+
+            <div>
+              <label class="block text-[11px] font-medium text-zinc-400 mb-1">Source Platform</label>
+              <select id="sim-source" class="w-full bg-black/50 border border-white/10 rounded-xl p-2.5 text-xs text-zinc-200">
+                <option value="telegram">Telegram (Group / DM)</option>
+              </select>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-[11px] font-medium text-zinc-400 mb-1">Sender</label>
+                <input id="sim-sender" type="text" class="w-full bg-black/50 border border-white/10 rounded-xl p-2.5 text-xs text-zinc-200" value="Prof. Rao">
+              </div>
+              <div>
+                <label class="block text-[11px] font-medium text-zinc-400 mb-1">Channel Name</label>
+                <input id="sim-channel" type="text" class="w-full bg-black/50 border border-white/10 rounded-xl p-2.5 text-xs text-zinc-200" value="CS50-Announcements">
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-medium text-zinc-400 mb-1">Message Text</label>
+              <textarea id="sim-text" rows="4" class="w-full bg-black/50 border border-white/10 rounded-xl p-2.5 text-xs text-zinc-200 font-mono" placeholder="e.g. Submit the project report by next Friday 5pm sharp."></textarea>
+            </div>
+
+            <div class="flex items-center space-x-2">
+              <button id="btn-run-sim" class="flex-1 bg-white hover:bg-zinc-200 text-black font-semibold text-xs py-2.5 px-4 rounded-full transition flex items-center justify-center space-x-2">
+                <i data-lucide="play" class="w-3.5 h-3.5 fill-current"></i>
+                <span>Process Message</span>
+              </button>
+              <button id="btn-quick-sample" class="bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 text-xs py-2.5 px-4 rounded-full border border-white/10">
+                Preset
+              </button>
+            </div>
           </div>
 
-          <div id="sim-output-stages" class="hidden space-y-3 font-mono text-xs">
-            <!-- Stage 1 -->
-            <div class="p-3 bg-slate-900/80 rounded-lg border border-slate-800">
-              <div class="flex items-center justify-between text-indigo-400 font-semibold mb-1">
-                <span>Stage 1: Normalizer</span>
-                <span class="text-[10px] bg-indigo-500/20 px-2 py-0.5 rounded text-indigo-300">UnifiedMessage</span>
-              </div>
-              <div id="sim-stage1-content" class="text-slate-300 overflow-x-auto text-[11px]"></div>
+          <!-- Pipeline Stages Breakdown -->
+          <div class="lg:col-span-7 obsidian-card rounded-2xl p-5 space-y-4">
+            <h3 class="text-sm font-semibold text-white">2. Pipeline Execution Inspector</h3>
+
+            <div id="sim-output-empty" class="text-center py-16 text-zinc-500 text-xs">
+              <i data-lucide="git-branch" class="w-8 h-8 mx-auto mb-2 opacity-40"></i>
+              Run a simulation to inspect the 5 stages of the Universal Deadline pipeline.
             </div>
 
-            <!-- Stage 2 -->
-            <div class="p-3 bg-slate-900/80 rounded-lg border border-slate-800">
-              <div class="flex items-center justify-between text-amber-400 font-semibold mb-1">
-                <span>Stage 2: Cheap Keyword & Date Pre-Filter</span>
-                <span id="sim-stage2-badge" class="text-[10px] px-2 py-0.5 rounded"></span>
+            <div id="sim-output-stages" class="hidden space-y-3 font-mono text-xs">
+              <div class="p-3 bg-black/50 rounded-xl border border-white/[0.07]">
+                <div class="flex items-center justify-between text-zinc-200 font-semibold mb-1">
+                  <span>Stage 1: Normalizer</span>
+                  <span class="text-[10px] bg-white/10 px-2 py-0.5 rounded-full text-zinc-300">UnifiedMessage</span>
+                </div>
+                <div id="sim-stage1-content" class="text-zinc-400 overflow-x-auto text-[11px]"></div>
               </div>
-              <div id="sim-stage2-content" class="text-slate-300 text-[11px]"></div>
-            </div>
 
-            <!-- Stage 3 -->
-            <div class="p-3 bg-slate-900/80 rounded-lg border border-slate-800">
-              <div class="flex items-center justify-between text-sky-400 font-semibold mb-1">
-                <span>Stage 3: Context & Open Tasks Builder</span>
-                <span class="text-[10px] bg-sky-500/20 px-2 py-0.5 rounded text-sky-300">Enriched</span>
+              <div class="p-3 bg-black/50 rounded-xl border border-white/[0.07]">
+                <div class="flex items-center justify-between text-zinc-200 font-semibold mb-1">
+                  <span>Stage 2: Keyword & Date Pre-Filter</span>
+                  <span id="sim-stage2-badge" class="text-[10px] px-2 py-0.5 rounded-full"></span>
+                </div>
+                <div id="sim-stage2-content" class="text-zinc-400 text-[11px]"></div>
               </div>
-              <div id="sim-stage3-content" class="text-slate-300 text-[11px]"></div>
-            </div>
 
-            <!-- Stage 4 -->
-            <div class="p-3 bg-slate-900/80 rounded-lg border border-slate-800">
-              <div class="flex items-center justify-between text-purple-400 font-semibold mb-1">
-                <span>Stage 4: AI Extraction & Date Cross-check</span>
-                <span id="sim-stage4-badge" class="text-[10px] bg-purple-500/20 px-2 py-0.5 rounded text-purple-300">Strict JSON</span>
+              <div class="p-3 bg-black/50 rounded-xl border border-white/[0.07]">
+                <div class="flex items-center justify-between text-zinc-200 font-semibold mb-1">
+                  <span>Stage 3: Context & Open Tasks</span>
+                  <span class="text-[10px] bg-white/10 px-2 py-0.5 rounded-full text-zinc-300">Enriched</span>
+                </div>
+                <div id="sim-stage3-content" class="text-zinc-400 text-[11px]"></div>
               </div>
-              <div id="sim-stage4-content" class="text-slate-300 overflow-x-auto text-[11px]"></div>
-            </div>
 
-            <!-- Stage 5 -->
-            <div class="p-3 bg-slate-900/80 rounded-lg border border-slate-800">
-              <div class="flex items-center justify-between text-emerald-400 font-semibold mb-1">
-                <span>Stage 5: Decision Engine & Conflicts</span>
-                <span id="sim-stage5-badge" class="text-[10px] px-2 py-0.5 rounded font-bold"></span>
+              <div class="p-3 bg-black/50 rounded-xl border border-white/[0.07]">
+                <div class="flex items-center justify-between text-zinc-200 font-semibold mb-1">
+                  <span>Stage 4: AI Extraction & Date Cross-check</span>
+                  <span id="sim-stage4-badge" class="text-[10px] bg-white/10 px-2 py-0.5 rounded-full text-zinc-300">Strict JSON</span>
+                </div>
+                <div id="sim-stage4-content" class="text-zinc-400 overflow-x-auto text-[11px]"></div>
               </div>
-              <div id="sim-stage5-content" class="text-slate-300 text-[11px]"></div>
+
+              <div class="p-3 bg-black/50 rounded-xl border border-white/[0.07]">
+                <div class="flex items-center justify-between text-zinc-200 font-semibold mb-1">
+                  <span>Stage 5: Decision Engine & Conflicts</span>
+                  <span id="sim-stage5-badge" class="text-[10px] px-2 py-0.5 rounded-full font-bold"></span>
+                </div>
+                <div id="sim-stage5-content" class="text-zinc-400 text-[11px]"></div>
+              </div>
             </div>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <!-- TAB 4: CONNECTORS (Telegram-Focused) -->
-    <section id="view-connectors" class="tab-view hidden space-y-6">
-      <div class="flex items-center justify-between">
+      <!-- TAB 4: CONNECTORS (Telegram-Focused) -->
+      <section id="view-connectors" class="tab-view hidden space-y-5">
         <div>
           <h2 class="text-xl font-bold text-white">Telegram Bot Connection</h2>
-          <p class="text-xs text-slate-400">Connect your official Telegram Bot to read messages, note deadlines, sync your calendar, and send reminders.</p>
-        </div>
-      </div>
-
-      <div class="grid grid-cols-1 gap-4" id="connectors-grid">
-        <!-- Telegram connector card rendered dynamically -->
-      </div>
-    </section>
-
-    <!-- TAB 5: AUDIT LOG (PDF Section 13 & 18.3) -->
-    <section id="view-audit" class="tab-view hidden space-y-6">
-      <div class="flex items-center justify-between">
-        <div>
-          <h2 class="text-xl font-bold text-white">Audit Log</h2>
-          <p class="text-xs text-slate-400">Auditable, observable log of every decision and event.</p>
-        </div>
-        <button id="btn-refresh-audit" class="text-xs text-slate-400 hover:text-white px-3 py-1.5 bg-slate-800 rounded-lg border border-slate-700">
-          Refresh
-        </button>
-      </div>
-
-      <div class="bg-slate-800/30 border border-slate-800 rounded-xl overflow-hidden p-4">
-        <div id="audit-list" class="space-y-3 font-mono text-xs">
-          <!-- Rendered dynamically -->
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 6: SETTINGS & PRIVACY (PDF Section 14.1 & 17.2) -->
-    <section id="view-settings" class="tab-view hidden space-y-6">
-      <div class="max-w-2xl bg-slate-800/30 border border-slate-800 rounded-xl p-6 space-y-6">
-        <div>
-          <h2 class="text-xl font-bold text-white">Preferences & Autopilot Policy</h2>
-          <p class="text-xs text-slate-400">Tune confidence policy, quiet hours, and timezone settings.</p>
+          <p class="text-xs text-zinc-400">Connect your official Telegram Bot to read messages, note deadlines, sync your calendar, and send reminders.</p>
         </div>
 
-        <div class="space-y-4">
+        <div class="grid grid-cols-1 gap-4" id="connectors-grid"></div>
+      </section>
+
+      <!-- TAB 5: AUDIT LOG -->
+      <section id="view-audit" class="tab-view hidden space-y-5">
+        <div class="flex items-center justify-between">
           <div>
-            <label class="block text-xs font-medium text-slate-300 mb-1">Agent Mode</label>
-            <select id="setting-mode" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200">
-              <option value="ask_first">Ask First (Send confirmation card for every deadline)</option>
-              <option value="autopilot">Autopilot (Auto-add to calendar when confidence >= 85%)</option>
-              <option value="digest">Digest Only (Collect into morning/weekly digest)</option>
-            </select>
+            <h2 class="text-xl font-bold text-white">Audit Log</h2>
+            <p class="text-xs text-zinc-400">Transparent log of every extraction, decision, and calendar sync.</p>
           </div>
-
-          <div class="grid grid-cols-2 gap-4">
-            <div>
-              <label class="block text-xs font-medium text-slate-300 mb-1">Timezone</label>
-              <input id="setting-timezone" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200" value="Asia/Kolkata">
-            </div>
-            <div>
-              <label class="block text-xs font-medium text-slate-300 mb-1">Locale (Date Order)</label>
-              <input id="setting-locale" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200" value="en_IN">
-            </div>
-          </div>
-
-          <div class="grid grid-cols-2 gap-4">
-            <div>
-              <label class="block text-xs font-medium text-slate-300 mb-1">Quiet Hours Start</label>
-              <input id="setting-quiet-start" type="time" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200" value="22:00">
-            </div>
-            <div>
-              <label class="block text-xs font-medium text-slate-300 mb-1">Quiet Hours End</label>
-              <input id="setting-quiet-end" type="time" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200" value="08:00">
-            </div>
-          </div>
-
-          <button id="btn-save-settings" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium px-4 py-2.5 rounded-lg transition shadow-md shadow-indigo-600/30">
-            Save Preferences
+          <button id="btn-refresh-audit" class="text-xs text-zinc-300 hover:text-white px-3.5 py-2 bg-white/[0.05] rounded-full border border-white/10">
+            Refresh
           </button>
         </div>
 
-        <hr class="border-slate-800">
-
-        <!-- Privacy by Design (Section 17.2) -->
-        <div class="space-y-3">
-          <h3 class="text-sm font-semibold text-rose-400">Privacy & Data Erasure</h3>
-          <p class="text-xs text-slate-400 leading-relaxed">
-            Per Privacy by Design (Section 17.2), you have the right to full data erasure. This revokes tokens, clears raw messages, tasks, and audit logs immediately.
-          </p>
-          <button id="btn-delete-all-data" class="bg-rose-600/20 hover:bg-rose-600 text-rose-400 hover:text-white border border-rose-500/30 text-xs font-medium px-4 py-2.5 rounded-lg transition">
-            Delete All My Data (One-Click Wipe)
-          </button>
+        <div class="obsidian-card rounded-2xl p-4">
+          <div id="audit-list" class="space-y-2 font-mono text-xs"></div>
         </div>
-      </div>
-    </section>
+      </section>
 
-  </main>
+      <!-- TAB 6: SETTINGS & PRIVACY -->
+      <section id="view-settings" class="tab-view hidden space-y-6">
+        <div class="max-w-2xl obsidian-card rounded-2xl p-6 space-y-6">
+          <div>
+            <h2 class="text-xl font-bold text-white">Preferences & Autopilot Policy</h2>
+            <p class="text-xs text-zinc-400">Tune confidence policy, quiet hours, and timezone settings.</p>
+          </div>
+
+          <div class="space-y-4">
+            <div>
+              <label class="block text-xs font-medium text-zinc-300 mb-1">Agent Mode</label>
+              <select id="setting-mode" class="w-full bg-black/50 border border-white/10 rounded-xl p-2.5 text-xs text-zinc-200">
+                <option value="autopilot">Autopilot (Auto-add to calendar automatically)</option>
+                <option value="ask_first">Ask First (Send confirmation card for every deadline)</option>
+                <option value="digest">Digest Only (Collect into morning/weekly digest)</option>
+              </select>
+            </div>
+
+            <div class="grid grid-cols-2 gap-4">
+              <div>
+                <label class="block text-xs font-medium text-zinc-300 mb-1">Timezone</label>
+                <input id="setting-timezone" type="text" class="w-full bg-black/50 border border-white/10 rounded-xl p-2.5 text-xs text-zinc-200" value="Asia/Kolkata">
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-zinc-300 mb-1">Locale (Date Order)</label>
+                <input id="setting-locale" type="text" class="w-full bg-black/50 border border-white/10 rounded-xl p-2.5 text-xs text-zinc-200" value="en_IN">
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-4">
+              <div>
+                <label class="block text-xs font-medium text-zinc-300 mb-1">Quiet Hours Start</label>
+                <input id="setting-quiet-start" type="time" class="w-full bg-black/50 border border-white/10 rounded-xl p-2.5 text-xs text-zinc-200" value="22:00">
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-zinc-300 mb-1">Quiet Hours End</label>
+                <input id="setting-quiet-end" type="time" class="w-full bg-black/50 border border-white/10 rounded-xl p-2.5 text-xs text-zinc-200" value="08:00">
+              </div>
+            </div>
+
+            <button id="btn-save-settings" class="bg-white hover:bg-zinc-200 text-black text-xs font-semibold px-5 py-2.5 rounded-full transition">
+              Save Preferences
+            </button>
+          </div>
+
+          <hr class="border-white/[0.08]">
+
+          <div class="space-y-3">
+            <h3 class="text-sm font-semibold text-rose-400">Privacy & Data Erasure</h3>
+            <p class="text-xs text-zinc-400 leading-relaxed">
+              Per Privacy by Design (Section 17.2), one click revokes tokens and erases all stored tasks, messages, and audit logs immediately.
+            </p>
+            <button id="btn-delete-all-data" class="bg-rose-500/15 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/30 text-xs font-semibold px-4 py-2.5 rounded-full transition">
+              Delete All My Data (One-Click Wipe)
+            </button>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <footer class="border-t border-white/[0.06] py-4 text-center text-[11px] text-zinc-600">
+      Universal Deadline Agent • Built strictly to specification
+    </footer>
+  </div>
 
   <!-- Modal: Quick Add Manual Task -->
-  <div id="modal-quick-task" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center hidden">
-    <div class="bg-slate-900 border border-slate-800 rounded-xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+  <div id="modal-quick-task" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center hidden">
+    <div class="obsidian-card rounded-2xl max-w-md w-full p-6 space-y-4">
       <div class="flex items-center justify-between">
         <h3 class="text-base font-bold text-white">Create Deadline / Task</h3>
-        <button class="modal-close text-slate-400 hover:text-white">✕</button>
+        <button class="modal-close text-zinc-400 hover:text-white">✕</button>
       </div>
       <div class="space-y-3">
         <div>
-          <label class="block text-xs text-slate-400 mb-1">Title</label>
-          <input id="modal-title" type="text" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200" placeholder="e.g. Physics Final Exam">
+          <label class="block text-xs text-zinc-400 mb-1">Title</label>
+          <input id="modal-title" type="text" class="w-full bg-black/50 border border-white/10 rounded-xl p-2.5 text-xs text-zinc-200" placeholder="e.g. Physics Final Exam">
         </div>
         <div>
-          <label class="block text-xs text-slate-400 mb-1">Due Date & Time</label>
-          <input id="modal-due" type="datetime-local" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200">
+          <label class="block text-xs text-zinc-400 mb-1">Due Date & Time</label>
+          <input id="modal-due" type="datetime-local" class="w-full bg-black/50 border border-white/10 rounded-xl p-2.5 text-xs text-zinc-200">
         </div>
         <div>
-          <label class="block text-xs text-slate-400 mb-1">Type</label>
-          <select id="modal-type" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200">
+          <label class="block text-xs text-zinc-400 mb-1">Type</label>
+          <select id="modal-type" class="w-full bg-black/50 border border-white/10 rounded-xl p-2.5 text-xs text-zinc-200">
             <option value="deadline">Deadline</option>
             <option value="exam">Exam</option>
             <option value="meeting">Meeting</option>
@@ -442,50 +496,44 @@
         </div>
       </div>
       <div class="flex justify-end space-x-2 pt-2">
-        <button class="modal-close px-3 py-2 text-xs rounded-lg text-slate-400 hover:text-white">Cancel</button>
-        <button id="modal-btn-submit" class="px-4 py-2 text-xs bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg font-medium">Create Event</button>
+        <button class="modal-close px-4 py-2 text-xs rounded-full text-zinc-400 hover:text-white">Cancel</button>
+        <button id="modal-btn-submit" class="px-5 py-2 text-xs bg-white hover:bg-zinc-200 text-black rounded-full font-semibold">Create Event</button>
       </div>
     </div>
   </div>
 
   <!-- Modal: Configure Connector Credentials -->
-  <div id="modal-configure-connector" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center hidden">
-    <div class="bg-slate-900 border border-slate-800 rounded-xl max-w-lg w-full p-6 space-y-4 shadow-2xl">
+  <div id="modal-configure-connector" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center hidden">
+    <div class="obsidian-card rounded-2xl max-w-lg w-full p-6 space-y-4">
       <div class="flex items-center justify-between">
         <div class="flex items-center space-x-2">
-          <div class="w-8 h-8 rounded-lg bg-indigo-500/10 flex items-center justify-center text-indigo-400">
+          <div class="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center text-white">
             <i data-lucide="key" class="w-4 h-4"></i>
           </div>
-          <h3 id="conn-modal-title" class="text-base font-bold text-white">Configure Connector</h3>
+          <h3 id="conn-modal-title" class="text-base font-bold text-white">Configure Telegram Bot</h3>
         </div>
-        <button class="conn-modal-close text-slate-400 hover:text-white">✕</button>
+        <button class="conn-modal-close text-zinc-400 hover:text-white">✕</button>
       </div>
 
-      <div id="conn-modal-guide" class="text-xs text-slate-300 bg-slate-800/60 p-3 rounded-lg border border-slate-700/60 leading-relaxed">
-        <!-- Dynamic instructions -->
-      </div>
+      <div id="conn-modal-guide" class="text-xs text-zinc-300 bg-black/50 p-3.5 rounded-xl border border-white/10 leading-relaxed"></div>
 
       <div class="space-y-3">
         <input type="hidden" id="conn-modal-type" value="">
         <div>
-          <label id="conn-modal-token-label" class="block text-xs text-slate-300 font-medium mb-1">API Key / Token</label>
-          <input id="conn-modal-token" type="text" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200 font-mono" placeholder="Paste credential here...">
+          <label id="conn-modal-token-label" class="block text-xs text-zinc-300 font-medium mb-1">Bot Token</label>
+          <input id="conn-modal-token" type="text" class="w-full bg-black/50 border border-white/10 rounded-xl p-2.5 text-xs text-zinc-200 font-mono" placeholder="Paste token here...">
         </div>
-        <div id="conn-modal-status-msg" class="text-xs hidden p-2 rounded"></div>
+        <div id="conn-modal-status-msg" class="text-xs hidden p-2.5 rounded-xl"></div>
       </div>
 
       <div class="flex justify-end space-x-2 pt-2">
-        <button class="conn-modal-close px-3 py-2 text-xs rounded-lg text-slate-400 hover:text-white">Cancel</button>
-        <button id="conn-modal-btn-save" class="px-4 py-2 text-xs bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg font-medium flex items-center space-x-1">
-          <span>Test & Connect</span>
+        <button class="conn-modal-close px-4 py-2 text-xs rounded-full text-zinc-400 hover:text-white">Cancel</button>
+        <button id="conn-modal-btn-save" class="px-5 py-2 text-xs bg-white hover:bg-zinc-200 text-black rounded-full font-semibold">
+          Test & Connect
         </button>
       </div>
     </div>
   </div>
-
-  <footer class="border-t border-slate-800 py-4 text-center text-xs text-slate-500">
-    Universal Deadline Agent • Built strictly to specification
-  </footer>
 
   <script src="/static/app.js"></script>
 </body>

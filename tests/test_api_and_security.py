@@ -45,6 +45,20 @@ def test_tasks_crud_cycle():
     assert res_del.status_code == 200
 
 def test_one_click_data_erasure():
+    from app.models.database import SessionLocal
+    from app.models.entities import ConnectorModel, User
+    db = SessionLocal()
+    saved_conns = [
+        ConnectorModel(
+            id=c.id, user_id=c.user_id, type=c.type, name=c.name,
+            status=c.status, encrypted_tokens=c.encrypted_tokens, scopes=c.scopes
+        )
+        for c in db.query(ConnectorModel).all()
+    ]
+    saved_user = db.query(User).filter_by(id="default-user").first()
+    saved_chat_id = saved_user.telegram_chat_id if saved_user else None
+    db.close()
+
     # Insert a dummy task
     client.post("/v1/tasks", json={"title": "Temporary Task"})
     # Call data erasure endpoint
@@ -55,3 +69,15 @@ def test_one_click_data_erasure():
     # Verify tasks are empty
     res_tasks = client.get("/v1/tasks")
     assert len(res_tasks.json()) == 0
+
+    # Restore connectors so test execution does not sever developer's live bot
+    if saved_conns or saved_chat_id:
+        db = SessionLocal()
+        for sc in saved_conns:
+            db.add(sc)
+        if saved_chat_id:
+            u = db.query(User).filter_by(id="default-user").first()
+            if u:
+                u.telegram_chat_id = saved_chat_id
+        db.commit()
+        db.close()

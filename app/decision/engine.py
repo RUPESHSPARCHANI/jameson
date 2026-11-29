@@ -56,16 +56,29 @@ class DecisionEngine:
         # If a specific time was given (not all_day), ANY past time (even 5 mins ago today) is already over!
         # If all_day, allow today's date until 24h past.
         # Applies to ALL actions (create, update, cancel) — never accept a past deadline.
+        # CRITICAL: Always evaluate in user's local timezone (e.g. Asia/Kolkata), NOT the server's UTC clock!
         if due_at:
-            now_naive = datetime.now()
-            due_naive = due_at.replace(tzinfo=None)
-            cutoff = (now_naive - timedelta(hours=24)) if item.all_day else now_naive
-            if due_naive < cutoff:
-                expired_reason = f"Deadline already passed (expired on {due_naive.strftime('%a, %d %b %Y %I:%M %p')})"
+            from zoneinfo import ZoneInfo
+            tz_str = (user.timezone if user and user.timezone else None) or "Asia/Kolkata"
+            try:
+                user_tz = ZoneInfo(tz_str)
+            except Exception:
+                user_tz = ZoneInfo("Asia/Kolkata")
+
+            now_user = datetime.now(user_tz).replace(tzinfo=None)
+
+            if due_at.tzinfo is not None:
+                due_user = due_at.astimezone(user_tz).replace(tzinfo=None)
+            else:
+                due_user = due_at
+
+            cutoff = (now_user - timedelta(hours=24)) if item.all_day else now_user
+            if due_user < cutoff:
+                expired_reason = f"Deadline already passed (expired on {due_user.strftime('%a, %d %b %Y %I:%M %p')})"
                 self._log_audit(db, user.id, "item_expired_skipped", {
                     "reason": expired_reason,
                     "title": item.title,
-                    "due_at": due_naive.isoformat(),
+                    "due_at": due_user.isoformat(),
                     "source_quote": item.source_quote
                 })
                 return DecisionResult(

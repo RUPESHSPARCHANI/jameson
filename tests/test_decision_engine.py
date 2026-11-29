@@ -76,7 +76,9 @@ def test_expired_past_deadline_is_ignored(db):
         text="Submission Deadline: 04 November 2026, 2:00 PM IST"
     )
 
-    past_due = (datetime.now() - timedelta(days=20)).isoformat()
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo(user.timezone or "Asia/Kolkata")
+    past_due = (datetime.now(tz) - timedelta(days=20)).replace(tzinfo=None).isoformat()
     item = ExtractedItem(
         action="create",
         type="deadline",
@@ -108,7 +110,9 @@ def test_same_day_past_time_is_ignored(db):
         text="Submit test form today at 4:32 PM"
     )
 
-    past_5_mins = (datetime.now() - timedelta(minutes=5)).isoformat()
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo(user.timezone or "Asia/Kolkata")
+    past_5_mins = (datetime.now(tz) - timedelta(minutes=5)).replace(tzinfo=None).isoformat()
     item = ExtractedItem(
         action="create",
         type="deadline",

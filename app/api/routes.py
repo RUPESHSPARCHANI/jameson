@@ -847,6 +847,17 @@ def configure_google_calendar(payload: Dict[str, Any], request: Request, db: Ses
     gcal_provider.refresh_token = refresh_token
     return {"status": "connected", **res}
 
+def _public_origin(request: Request) -> str:
+    """Resolve external origin (respecting reverse-proxy X-Forwarded-Proto HTTPS on Render)."""
+    origin = str(request.base_url).rstrip("/")
+    fwd_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    if fwd_proto == "https" and origin.startswith("http://"):
+        origin = "https://" + origin[len("http://"):]
+    elif origin.startswith("http://") and "onrender.com" in origin:
+        origin = "https://" + origin[len("http://"):]
+    return origin
+
+
 @router.post("/calendar/google/oauth/start")
 def start_google_calendar_oauth(payload: Dict[str, Any], request: Request, db: Session = Depends(get_db)):
     """Start interactive Google OAuth2 authorization flow from the web dashboard."""
@@ -860,7 +871,7 @@ def start_google_calendar_oauth(payload: Dict[str, Any], request: Request, db: S
             detail="Please provide your Google OAuth Client ID and Client Secret first."
         )
 
-    origin = str(request.base_url).rstrip("/")
+    origin = _public_origin(request)
     redirect_uri = f"{origin}/v1/calendar/google/oauth/callback"
 
     pending_json = json.dumps({
@@ -922,7 +933,7 @@ def google_calendar_oauth_callback(
         saved = json.loads(decrypt_token(conn.encrypted_tokens) or "{}")
         client_id = saved.get("client_id", "")
         client_secret = saved.get("client_secret", "")
-        redirect_uri = saved.get("redirect_uri") or f"{str(request.base_url).rstrip('/')}/v1/calendar/google/oauth/callback"
+        redirect_uri = saved.get("redirect_uri") or f"{_public_origin(request)}/v1/calendar/google/oauth/callback"
         tok_data = exchange_google_oauth_code(client_id, client_secret, code, redirect_uri)
         refresh_token = tok_data.get("refresh_token") or saved.get("refresh_token", "")
         if not refresh_token:

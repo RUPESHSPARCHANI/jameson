@@ -4,10 +4,50 @@ import httpx
 from sqlalchemy.orm import Session
 
 from app.core.logging import logger
+from app.core.security import verify_password, verify_telegram_link_code
 from app.models.entities import User, TaskModel, ConnectorModel, TaskHistory
 from app.reminders.notifiers import TelegramNotifier
 
 notifier = TelegramNotifier()
+
+
+def _extract_chat_and_sender(update: Dict[str, Any]) -> tuple[str, str, str]:
+    """Return (chat_id, chat_type, from_user_id) from a Telegram update."""
+    if "callback_query" in update:
+        cb = update["callback_query"]
+        msg_obj = cb.get("message") or {}
+        chat = msg_obj.get("chat") or {}
+        sender = cb.get("from") or {}
+        return str(chat.get("id", "")), str(chat.get("type", "")), str(sender.get("id", ""))
+    msg_obj = update.get("message") or update.get("channel_post") or {}
+    chat = msg_obj.get("chat") or {}
+    sender = msg_obj.get("from") or {}
+    return str(chat.get("id", "")), str(chat.get("type", "")), str(sender.get("id", ""))
+
+
+def resolve_telegram_update_user(db: Session, update: Dict[str, Any], fallback_user: User) -> User:
+    """Resolve which registered UDA account owns the incoming Telegram chat/sender."""
+    chat_id, _, from_id = _extract_chat_and_sender(update)
+    if chat_id:
+        matched = db.query(User).filter(User.telegram_chat_id == chat_id).first()
+        if matched:
+            return matched
+    if from_id:
+        matched = db.query(User).filter(User.telegram_chat_id == from_id).first()
+        if matched:
+            return matched
+    return fallback_user
+
+
+def _link_telegram_chat(db: Session, target_user: User, chat_id: str):
+    """Bind a Telegram chat_id exclusively to target_user so multiple users can share one bot safely."""
+    if not chat_id:
+        return
+    others = db.query(User).filter(User.telegram_chat_id == chat_id, User.id != target_user.id).all()
+    for other in others:
+        other.telegram_chat_id = None
+    target_user.telegram_chat_id = chat_id
+    db.commit()
 
 
 def handle_telegram_update(db: Session, update: Dict[str, Any], user: User, bot_token: str) -> bool:
@@ -62,11 +102,13 @@ def handle_telegram_update(db: Session, update: Dict[str, Any], user: User, bot_
     chat_id = str(msg_obj.get("chat", {}).get("id", ""))
     text = (msg_obj.get("text") or "").strip()
 
-    # Auto-register chat_id for private/direct chats so reminders know where to send
-    if chat_id and msg_obj.get("chat", {}).get("type") == "private" and user.telegram_chat_id != chat_id:
-        user.telegram_chat_id = chat_id
-        db.commit()
-        logger.info(f"Registered user.telegram_chat_id={chat_id}")
+    # Auto-register chat_id only if not already claimed by another user
+    if chat_id and msg_obj.get("chat", {}).get("type") == "private" and not user.telegram_chat_id:
+        claimed = db.query(User).filter(User.telegram_chat_id == chat_id).first()
+        if not claimed:
+            user.telegram_chat_id = chat_id
+            db.commit()
+            logger.info(f"Registered user.telegram_chat_id={chat_id}")
 
     if not text.startswith("/"):
         return False
@@ -74,14 +116,72 @@ def handle_telegram_update(db: Session, update: Dict[str, Any], user: User, bot_
     cmd_parts = text.split()
     cmd = cmd_parts[0].split("@")[0].lower()
 
+    if cmd == "/login":
+        if msg_obj.get("chat", {}).get("type") != "private":
+            notifier.send_text("⚠️ For privacy, please send `/login <email> <password>` in a private DM with me.", chat_id=chat_id, bot_token=bot_token)
+            return True
+        if len(cmd_parts) < 3:
+            notifier.send_text("Usage: `/login your@email.com your_password`", chat_id=chat_id, bot_token=bot_token)
+            return True
+        login_email = cmd_parts[1].strip().lower()
+        login_pw = " ".join(cmd_parts[2:])
+        target = db.query(User).filter(User.email.ilike(login_email)).first()
+        if not target or not verify_password(login_pw, target.password_hash):
+            notifier.send_text("❌ Invalid email or password.", chat_id=chat_id, bot_token=bot_token)
+            return True
+        _link_telegram_chat(db, target, chat_id)
+        notifier.send_text(
+            f"✅ *Logged in & Linked!*\n\n"
+            f"👤 Account: *{target.full_name or target.email}* (`{target.email}`)\n"
+            f"🎓 Role: `{(target.role or 'student').upper()}`\n\n"
+            "All deadlines, reminders, and Google Calendar syncs from this chat now go to your personal account!",
+            chat_id=chat_id,
+            bot_token=bot_token
+        )
+        return True
+
+    if cmd == "/whoami":
+        notifier.send_text(
+            f"👤 *Linked Account:* *{user.full_name or user.email}*\n"
+            f"📧 Email: `{user.email}`\n"
+            f"🎓 Role: `{(user.role or 'student').upper()}`\n"
+            f"⚙️ Mode: `{user.mode.upper()}`",
+            chat_id=chat_id,
+            bot_token=bot_token
+        )
+        return True
+
     if cmd in ("/start", "/connect"):
-        user.telegram_chat_id = chat_id
-        db.commit()
+        # Support 1-click dashboard deep link: /start link_<sig>_<user_id>
+        if len(cmd_parts) >= 2 and cmd_parts[1].startswith("link_"):
+            linked_uid = verify_telegram_link_code(cmd_parts[1])
+            if linked_uid:
+                target = db.query(User).filter_by(id=linked_uid).first()
+                if target:
+                    _link_telegram_chat(db, target, chat_id)
+                    notifier.send_text(
+                        f"✅ *Telegram Linked to {target.full_name or target.email}!*\n\n"
+                        f"📧 `{target.email}` (`{(target.role or 'student').upper()}`)\n"
+                        "Send any deadline message here and I will sync it to your personal calendar & reminders!",
+                        chat_id=chat_id,
+                        bot_token=bot_token
+                    )
+                    return True
+            notifier.send_text("⚠️ Link invalid. Open the web dashboard → Connectors to generate a fresh link, or use `/login <email> <password>`.", chat_id=chat_id, bot_token=bot_token)
+            return True
+
+        claimed = db.query(User).filter(User.telegram_chat_id == chat_id).first()
+        if not claimed:
+            user.telegram_chat_id = chat_id
+            db.commit()
         notifier.send_text(
             "👋 *Universal Deadline Agent Connected!*\n\n"
+            f"👤 Linked Account: `{user.email}` (`{(user.role or 'student').upper()}`)\n"
             f"Current Mode: `{user.mode.upper()}`\n"
             "Forward messages, files, or add me to groups. I will extract deadlines, sync your calendar, and remind you.\n\n"
             "Commands:\n"
+            "/login `<email> <password>` - Switch/link your student account\n"
+            "/whoami - Show linked account\n"
             "/upcoming - Next deadlines\n"
             "/today - Today's items\n"
             "/done `<id>` - Mark done\n"

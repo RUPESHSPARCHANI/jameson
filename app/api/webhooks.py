@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from app.models.database import get_db
 from app.models.entities import User, ConnectorModel
 from app.connectors import get_connector
-from app.connectors.telegram_commands import handle_telegram_update
+from app.connectors.telegram_commands import handle_telegram_update, resolve_telegram_update_user
 from app.pipeline.queue import enqueue_message, process_queued_jobs
 from app.core.security import decrypt_token
 from app.core.config import settings
@@ -47,12 +47,14 @@ async def handle_connector_webhook(
     commands_handled = 0
 
     for raw_event in events:
+        target_user = user
         if connector_type == "telegram":
-            if handle_telegram_update(db, raw_event, user, bot_token):
+            target_user = resolve_telegram_update_user(db, raw_event, user)
+            if handle_telegram_update(db, raw_event, target_user, bot_token):
                 commands_handled += 1
                 continue
 
-        unified_msg = connector.to_unified(raw_event, user_id=user.id)
+        unified_msg = connector.to_unified(raw_event, user_id=target_user.id)
         job = enqueue_message(db, unified_msg)
         if job:
             enqueued_ids.append(job.id)

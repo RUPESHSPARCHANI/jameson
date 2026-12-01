@@ -30,7 +30,7 @@ from app.calendar.google import (
 from app.reminders.ladder import schedule_reminders_for_task
 from app.core.security import (
     encrypt_token, decrypt_token, hash_password, verify_password,
-    create_session_token, verify_session_token
+    create_session_token, verify_session_token, create_telegram_link_code
 )
 
 router = APIRouter(prefix="/v1", tags=["V1 API"])
@@ -230,10 +230,14 @@ def list_connectors(request: Request, db: Session = Depends(get_db)):
             bot_username = res.get("bot_username")
             can_read_groups = res.get("can_read_all_group_messages", False)
 
+    chat_linked = bool(user.telegram_chat_id or (settings.TELEGRAM_CHAT_ID if user.id == "default-user" else ""))
+    link_code = create_telegram_link_code(user.id)
+    link_url = f"https://t.me/{bot_username}?start={link_code}" if bot_username else None
+
     return [{
         "type": "telegram",
         "name": "Telegram Bot API",
-        "desc": "Official Bot API. Reads group & DM messages, extracts deadlines, syncs your calendar, and sends escalating reminders with Done/Snooze buttons.",
+        "desc": "Official Bot API. Multiple users can share this bot: link your account once to get private deadlines, calendar sync & reminders.",
         "icon": "send",
         "official": True,
         "auth_type": "bot_token",
@@ -242,7 +246,9 @@ def list_connectors(request: Request, db: Session = Depends(get_db)):
         "is_configured": is_configured,
         "bot_username": bot_username,
         "can_read_all_group_messages": can_read_groups,
-        "chat_linked": bool(user.telegram_chat_id or settings.TELEGRAM_CHAT_ID),
+        "chat_linked": chat_linked,
+        "telegram_link_url": link_url,
+        "telegram_login_cmd": f"/login {user.email} <your_password>",
         "last_health_at": model.last_health_at.isoformat() if (model and model.last_health_at) else None
     }]
 
@@ -257,12 +263,12 @@ def send_telegram_test_ping(request: Request, db: Session = Depends(get_db)):
     if not model and user.id != "default-user":
         model = db.query(ConnectorModel).filter_by(user_id="default-user", type="telegram").first()
     token = decrypt_token(model.encrypted_tokens) if (model and model.encrypted_tokens) else settings.TELEGRAM_BOT_TOKEN
-    chat_id = user.telegram_chat_id or settings.TELEGRAM_CHAT_ID
+    chat_id = user.telegram_chat_id or (settings.TELEGRAM_CHAT_ID if user.id == "default-user" else "")
 
     if not token:
         raise HTTPException(status_code=400, detail="Telegram Bot Token is not configured yet.")
     if not chat_id:
-        raise HTTPException(status_code=400, detail="No Telegram chat linked yet. Open your bot in Telegram and send /start first!")
+        raise HTTPException(status_code=400, detail="No Telegram chat linked to your account yet. Click 'Link My Telegram Account' or send /login <email> <password> in Telegram!")
 
     ok = TelegramNotifier().send_text(
         "✅ *Universal Deadline Agent is LIVE!*\n\nSend or forward any deadline message here (or add me to a group) and I will note it down and add it to your calendar automatically.",

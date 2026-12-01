@@ -132,3 +132,72 @@ def test_google_calendar_notification_payload_and_oauth_start():
         db.commit()
     finally:
         db.close()
+
+
+def test_multi_user_telegram_bot_linking_and_routing():
+    from app.connectors.telegram_commands import handle_telegram_update, resolve_telegram_update_user
+    from app.core.security import hash_password, create_telegram_link_code
+
+    init_db()
+    db = SessionLocal()
+    try:
+        default_user = db.query(User).filter_by(id="default-user").first()
+        u2 = User(
+            id="student-multi-tg-test",
+            email="student2_tg@deadlineagent.ai",
+            full_name="Student Two",
+            role="student",
+            password_hash=hash_password("pass1234"),
+        )
+        db.add(u2)
+        db.commit()
+
+        # 1. Student 2 clicks deep-link /start link_<sig>_<uid> from Telegram chat_id=999888777
+        link_code = create_telegram_link_code(u2.id)
+        assert len(link_code) <= 64
+        start_upd = {
+            "update_id": 1001,
+            "message": {
+                "message_id": 1,
+                "chat": {"id": 999888777, "type": "private"},
+                "from": {"id": 999888777, "first_name": "StudentTwo"},
+                "text": f"/start {link_code}",
+            },
+        }
+        handled = handle_telegram_update(db, start_upd, default_user, bot_token="")
+        assert handled is True
+
+        # 2. Future updates from chat_id=999888777 must resolve to u2, NOT default_user
+        msg_upd = {
+            "update_id": 1002,
+            "message": {
+                "message_id": 2,
+                "chat": {"id": 999888777, "type": "private"},
+                "from": {"id": 999888777, "first_name": "StudentTwo"},
+                "text": "Submit assignment tomorrow at 5 PM",
+            },
+        }
+        resolved = resolve_telegram_update_user(db, msg_upd, default_user)
+        assert resolved.id == u2.id
+
+        # 3. Also verify /login email password works for private DMs
+        login_upd = {
+            "update_id": 1003,
+            "message": {
+                "message_id": 3,
+                "chat": {"id": 555444333, "type": "private"},
+                "from": {"id": 555444333, "first_name": "StudentTwo"},
+                "text": "/login student2_tg@deadlineagent.ai pass1234",
+            },
+        }
+        assert handle_telegram_update(db, login_upd, default_user, bot_token="") is True
+        db.refresh(u2)
+        assert u2.telegram_chat_id == "555444333"
+
+        # 4. /go/telegram redirect endpoint returns HTTP 302 redirect cleanly
+        res_redir = client.get("/go/telegram", follow_redirects=False)
+        assert res_redir.status_code in (302, 307)
+    finally:
+        db.query(User).filter_by(id="student-multi-tg-test").delete()
+        db.commit()
+        db.close()

@@ -97,3 +97,23 @@ def verify_session_token(token: str) -> Optional[Dict[str, Any]]:
         return payload
     except Exception:
         return None
+
+
+def create_telegram_link_code(user_id: str) -> str:
+    """Create a <=64-char [A-Za-z0-9_-] Telegram deep-link payload signed with HMAC."""
+    sig = hmac.new(settings.SECRET_KEY.encode("utf-8"), f"tglink:{user_id}".encode("utf-8"), hashlib.sha256).hexdigest()[:16]
+    return f"link_{sig}_{user_id}"
+
+
+def verify_telegram_link_code(code: str) -> Optional[str]:
+    """Verify a Telegram deep-link payload and return the authenticated user_id."""
+    if not code or not code.startswith("link_"):
+        return None
+    parts = code.split("_", 2)
+    if len(parts) != 3:
+        return None
+    _, sig, user_id = parts
+    expected = hmac.new(settings.SECRET_KEY.encode("utf-8"), f"tglink:{user_id}".encode("utf-8"), hashlib.sha256).hexdigest()[:16]
+    if hmac.compare_digest(sig, expected):
+        return user_id
+    return None

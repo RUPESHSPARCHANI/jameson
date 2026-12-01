@@ -22,8 +22,10 @@ class ReminderScheduler:
 
     def _get_telegram_creds(self, db: Session, user: User) -> tuple[str, str]:
         conn = db.query(ConnectorModel).filter_by(user_id=user.id, type="telegram", status="active").first()
+        if not conn:
+            conn = db.query(ConnectorModel).filter_by(type="telegram", status="active").first()
         token = decrypt_token(conn.encrypted_tokens) if (conn and conn.encrypted_tokens) else settings.TELEGRAM_BOT_TOKEN
-        chat_id = user.telegram_chat_id or settings.TELEGRAM_CHAT_ID
+        chat_id = user.telegram_chat_id or (settings.TELEGRAM_CHAT_ID if user.id == "default-user" else "")
         return token, chat_id
 
     def _user_now(self, tz_name: Optional[str]) -> datetime:

@@ -551,14 +551,22 @@ async function loadConnectors() {
       : '<span class="text-xs uppercase font-semibold px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">Needs Bot Token</span>';
 
     const chatStatus = c.chat_linked
-      ? '<span class="text-emerald-400 font-semibold">✅ Direct Chat Linked (Ready for reminders & replies)</span>'
-      : '<span class="text-amber-300">⚠️ Open your bot in Telegram and send <code>/start</code> to link your chat for reminders.</span>';
+      ? '<span class="text-emerald-400 font-semibold">✅ Direct Chat Linked to your account (Ready for personal reminders & replies)</span>'
+      : `<span class="text-amber-300">⚠️ Not linked to your account yet. Click <b>Link My Telegram</b> below or send <code>${c.telegram_login_cmd || '/login email password'}</code> to the bot.</span>`;
 
     const groupStatus = isConfigured
       ? (c.can_read_all_group_messages
           ? '<span class="text-emerald-400 font-semibold">✅ Group Privacy Mode Disabled (Reads all group messages)</span>'
           : '<span class="text-amber-300">ℹ️ Group Privacy Mode is ON — to read group chats, send <code>/setprivacy</code> → Disable in <b>@BotFather</b> (or make the bot a Group Admin).</span>')
       : '';
+
+    const linkUrl = c.telegram_link_url || '/go/telegram';
+    const heroTg = document.getElementById('btn-hero-telegram');
+    const hdrTg = document.getElementById('btn-header-telegram');
+    if (heroTg && c.telegram_link_url) heroTg.href = c.telegram_link_url;
+    if (hdrTg && c.telegram_link_url) hdrTg.href = c.telegram_link_url;
+
+    const redirectFull = `${window.location.origin}/go/telegram`;
 
     grid.innerHTML = `
       <div class="obsidian-card rounded-2xl p-6 space-y-5">
@@ -577,18 +585,23 @@ async function loadConnectors() {
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs bg-black/50 p-4 rounded-xl border border-white/[0.07]">
           <div>
-            <p class="text-zinc-500 uppercase text-[10px] font-semibold mb-1">1. Chat & Reminder Link</p>
+            <p class="text-zinc-500 uppercase text-[10px] font-semibold mb-1">1. Personal Account & Reminder Link</p>
             <p>${isConfigured ? chatStatus : 'Connect your Bot Token first.'}</p>
           </div>
           <div>
-            <p class="text-zinc-500 uppercase text-[10px] font-semibold mb-1">2. Group Message Reading</p>
-            <p>${isConfigured ? groupStatus : 'Supports both private DMs and Telegram groups.'}</p>
+            <p class="text-zinc-500 uppercase text-[10px] font-semibold mb-1">2. Direct Telegram Redirect Link</p>
+            <p class="text-zinc-300 break-all">${isConfigured && c.telegram_link_url ? `<a href="${c.telegram_link_url}" target="_blank" class="text-emerald-400 underline">${c.telegram_link_url}</a>` : `<a href="${redirectFull}" target="_blank" class="text-emerald-400 underline">${redirectFull}</a>`}</p>
           </div>
         </div>
 
         <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.07]">
-          <span class="text-xs font-mono text-zinc-500">Live Polling: Every 4s • Webhook: <span class="text-zinc-300">/webhooks/telegram</span></span>
-          <div class="flex items-center space-x-2">
+          <span class="text-xs font-mono text-zinc-500">Live Polling: Every 4s • Multi-User Routing: <span class="text-emerald-400">Active</span></span>
+          <div class="flex flex-wrap items-center gap-2">
+            ${isConfigured && c.telegram_link_url ? `
+              <a href="${linkUrl}" target="_blank" class="px-4 py-2 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 rounded-full text-xs font-semibold transition">
+                ${c.chat_linked ? 'Open / Re-link Telegram ↗' : 'Link My Telegram Account ↗'}
+              </a>
+            ` : ''}
             ${isConfigured ? `
               <button onclick="sendTelegramTestPing()" class="px-4 py-2 bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 border border-white/15 rounded-full text-xs font-semibold transition">
                 Send Test Ping

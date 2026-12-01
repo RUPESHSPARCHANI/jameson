@@ -1,9 +1,9 @@
 import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
@@ -51,10 +51,10 @@ async def background_queue_worker():
 
 
 async def background_telegram_polling_worker():
-    """Poll Telegram updates if a Telegram bot token is configured (PDF Section 5.1 & 14.2)."""
-    offset = None
+    """Poll all configured Telegram bot tokens and route updates per linked user chat_id."""
+    offsets: dict[str, int | None] = {}
     from app.connectors.telegram import TelegramConnector
-    from app.connectors.telegram_commands import handle_telegram_update
+    from app.connectors.telegram_commands import handle_telegram_update, resolve_telegram_update_user
     from app.models.entities import User, ConnectorModel
 
     tc = TelegramConnector()
@@ -63,16 +63,27 @@ async def background_telegram_polling_worker():
         try:
             db = SessionLocal()
             try:
-                user = db.query(User).filter_by(id="default-user").first()
-                conn = db.query(ConnectorModel).filter_by(user_id=user.id, type="telegram", status="active").first() if user else None
-                token = decrypt_token(conn.encrypted_tokens) if (conn and conn.encrypted_tokens) else settings.TELEGRAM_BOT_TOKEN
-                if token and user:
-                    updates, next_offset = tc.poll(token, offset)
-                    offset = next_offset
+                default_user = db.query(User).filter_by(id="default-user").first()
+                token_owners: dict[str, User] = {}
+
+                for conn in db.query(ConnectorModel).filter_by(type="telegram", status="active").all():
+                    tok = decrypt_token(conn.encrypted_tokens) if conn.encrypted_tokens else ""
+                    if tok and tok not in token_owners:
+                        owner = db.query(User).filter_by(id=conn.user_id).first() or default_user
+                        if owner:
+                            token_owners[tok] = owner
+
+                if settings.TELEGRAM_BOT_TOKEN and settings.TELEGRAM_BOT_TOKEN not in token_owners and default_user:
+                    token_owners[settings.TELEGRAM_BOT_TOKEN] = default_user
+
+                for token, fallback_owner in token_owners.items():
+                    updates, next_offset = tc.poll(token, offsets.get(token))
+                    offsets[token] = next_offset
                     for upd in updates:
-                        if handle_telegram_update(db, upd, user, token):
+                        target_user = resolve_telegram_update_user(db, upd, fallback_owner)
+                        if handle_telegram_update(db, upd, target_user, token):
                             continue
-                        unified_msg = tc.to_unified(upd, user_id=user.id)
+                        unified_msg = tc.to_unified(upd, user_id=target_user.id)
                         enqueue_message(db, unified_msg)
             finally:
                 db.close()
@@ -115,6 +126,43 @@ app.add_middleware(
 
 app.include_router(api_router)
 app.include_router(webhooks_router)
+
+
+@app.get("/go/telegram")
+def redirect_to_telegram_bot(request: Request):
+    """Redirect directly to the Telegram bot with a 1-click account-link deep link if authenticated."""
+    from app.connectors.telegram import TelegramConnector
+    from app.models.entities import ConnectorModel, User
+    from app.core.security import verify_session_token, create_telegram_link_code
+
+    db = SessionLocal()
+    try:
+        tok_cookie = request.cookies.get("uda_session")
+        auth_h = request.headers.get("authorization") or ""
+        raw_tok = auth_h.split(" ", 1)[1].strip() if auth_h.lower().startswith("bearer ") else tok_cookie
+        user = None
+        if raw_tok:
+            payload = verify_session_token(raw_tok)
+            if payload and payload.get("uid"):
+                user = db.query(User).filter_by(id=payload["uid"]).first()
+
+        conn = db.query(ConnectorModel).filter_by(user_id=user.id, type="telegram", status="active").first() if user else None
+        if not conn:
+            conn = db.query(ConnectorModel).filter_by(type="telegram", status="active").first()
+        bot_token = decrypt_token(conn.encrypted_tokens) if (conn and conn.encrypted_tokens) else settings.TELEGRAM_BOT_TOKEN
+        if not bot_token:
+            return RedirectResponse(url="/#connectors")
+        info = TelegramConnector().test_connection(bot_token)
+        bot_username = info.get("bot_username") if info.get("ok") else None
+        if not bot_username:
+            return RedirectResponse(url="/#connectors")
+
+        if user:
+            link_code = create_telegram_link_code(user.id)
+            return RedirectResponse(url=f"https://t.me/{bot_username}?start={link_code}")
+        return RedirectResponse(url=f"https://t.me/{bot_username}")
+    finally:
+        db.close()
 
 
 @app.get("/health")

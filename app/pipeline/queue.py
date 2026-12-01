@@ -26,6 +26,8 @@ telegram_connector = TelegramConnector()
 
 def _get_telegram_token(db: Session, user: User) -> str:
     conn = db.query(ConnectorModel).filter_by(user_id=user.id, type="telegram", status="active").first()
+    if not conn:
+        conn = db.query(ConnectorModel).filter_by(type="telegram", status="active").first()
     if conn and conn.encrypted_tokens:
         tok = decrypt_token(conn.encrypted_tokens)
         if tok:

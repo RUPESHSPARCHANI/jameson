@@ -13,14 +13,13 @@ from app.pipeline.files import extract_text_from_file
 from app.pipeline.context import build_extraction_context
 from app.ai.extractor import AIExtractor
 from app.decision.engine import DecisionEngine
-from app.calendar.google import GoogleCalendarProvider
+from app.calendar.google import sync_task_to_calendar, get_user_gcal_provider
 from app.reminders.ladder import schedule_reminders_for_task
 from app.reminders.notifiers import TelegramNotifier
 from app.connectors.telegram import TelegramConnector
 
 extractor = AIExtractor()
 decision_engine = DecisionEngine()
-gcal_provider = GoogleCalendarProvider()
 telegram_notifier = TelegramNotifier()
 telegram_connector = TelegramConnector()
 
@@ -53,11 +52,12 @@ def _send_telegram_feedback(db: Session, user: User, unified_msg: UnifiedMessage
             ]]
         }
         rem_summary = "3d, 1d, 3h, 30m"
+        cal_label = "Google Calendar (Email & Popup)" if task.calendar_provider == "google" else task.calendar_provider
         msg = (
             f"📌 *Noted & Added to Calendar!*\n\n"
             f"📝 *{task.title}*\n"
             f"📅 Due: `{due_display}`\n"
-            f"🗓 Calendar: `{task.calendar_provider}`\n"
+            f"🗓 Calendar: `{cal_label}`\n"
             f"⏰ Reminders: `{rem_summary}`"
         )
         telegram_notifier.send_text(msg, chat_id=chat_id, bot_token=token, reply_markup=reply_markup)
@@ -184,13 +184,7 @@ def process_queued_jobs(db: Session, batch_size: int = 10) -> int:
                 if dec.action in ("auto_add", "update_existing") and dec.target_task_id:
                     task = db.query(TaskModel).filter_by(id=dec.target_task_id).first()
                     if task:
-                        if not task.calendar_event_id:
-                            eid = gcal_provider.create_event(task)
-                            task.calendar_provider = "google" if (gcal_provider.is_configured() and not eid.startswith("gcal_")) else "local_ics"
-                            task.calendar_event_id = eid
-                        else:
-                            gcal_provider.update_event(task.calendar_event_id, task)
-                        db.commit()
+                        sync_task_to_calendar(db, user, task)
                         schedule_reminders_for_task(db, task, user)
                         _send_telegram_feedback(db, user, unified_msg, dec.action, task, item.title, item.due_datetime)
                         # Imminent deadline (<= 30 min): fire an immediate Telegram alert right now
@@ -224,7 +218,7 @@ def process_queued_jobs(db: Session, batch_size: int = 10) -> int:
                     task = db.query(TaskModel).filter_by(id=dec.target_task_id).first()
                     if task:
                         if task.calendar_event_id:
-                            gcal_provider.delete_event(task.calendar_event_id)
+                            get_user_gcal_provider(db, user).delete_event(task.calendar_event_id)
                         db.commit()
                         _send_telegram_feedback(db, user, unified_msg, dec.action, task, item.title, item.due_datetime)
                 elif dec.action == "ignore" and "already passed" in dec.reason.lower():

@@ -14,6 +14,9 @@ class User(Base):
 
     id = Column(String(64), primary_key=True, default=generate_uuid)
     email = Column(String(255), unique=True, nullable=False)
+    full_name = Column(String(128), default="Rupesh")
+    role = Column(String(32), default="student")  # student | faculty
+    password_hash = Column(String(256), nullable=True)
     timezone = Column(String(64), default="Asia/Kolkata", nullable=False)
     locale = Column(String(32), default="en_IN", nullable=False)
     quiet_hours_start = Column(String(8), default="22:00")
@@ -232,4 +235,23 @@ class JobQueue(Base):
     last_error = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class FacultyAnnouncement(Base):
+    """Direct Faculty-to-Student communications, notices, and deadlines."""
+    __tablename__ = "faculty_announcements"
+
+    id = Column(String(64), primary_key=True, default=generate_uuid)
+    faculty_id = Column(String(64), ForeignKey("users.id"), nullable=False)
+    faculty_name = Column(String(128), default="Faculty")
+    faculty_email = Column(String(255), default="")
+    course_code = Column(String(64), default="General")
+    title = Column(String(255), nullable=False)
+    message = Column(Text, nullable=False)
+    target_student_email = Column(String(255), nullable=True)  # None or 'all' => all students
+    due_at = Column(DateTime, nullable=True)
+    priority = Column(String(16), default="high")  # high | medium | low
+    tasks_created = Column(Integer, default=0)
+    students_notified = Column(Integer, default=0)
+    created_at = Column(DateTime, default=datetime.utcnow)
 

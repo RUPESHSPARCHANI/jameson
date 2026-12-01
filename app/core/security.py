@@ -1,7 +1,10 @@
 import base64
 import hashlib
 import hmac
+import json
 import os
+import time
+from typing import Optional, Dict, Any
 from cryptography.fernet import Fernet
 from app.core.config import settings
 
@@ -44,3 +47,53 @@ def verify_slack_signature(signature: str, timestamp: str, body: bytes, signing_
 def compute_content_hash(text: str) -> str:
     """Compute sha256 hash of message content for idempotency and deduplication."""
     return hashlib.sha256(text.strip().encode("utf-8")).hexdigest()
+
+
+def hash_password(password: str) -> str:
+    """Hash a user password using PBKDF2-HMAC-SHA256 with a random 16-byte salt."""
+    salt = os.urandom(16).hex()
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000)
+    return f"pbkdf2_sha256${salt}${dk.hex()}"
+
+
+def verify_password(password: str, stored_hash: Optional[str]) -> bool:
+    """Verify a plaintext password against a stored PBKDF2-SHA256 hash."""
+    if not password or not stored_hash or "$" not in stored_hash:
+        return False
+    try:
+        algo, salt, expected_hex = stored_hash.split("$", 2)
+        if algo != "pbkdf2_sha256":
+            return False
+        dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000)
+        return hmac.compare_digest(dk.hex(), expected_hex)
+    except Exception:
+        return False
+
+
+def create_session_token(user_id: str, role: str = "student", ttl_seconds: int = 30 * 86400) -> str:
+    """Create an HMAC-SHA256 signed session token so students stay authenticated after one login."""
+    payload = {"uid": user_id, "role": role, "exp": int(time.time()) + ttl_seconds}
+    payload_bytes = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    payload_b64 = base64.urlsafe_b64encode(payload_bytes).decode("utf-8").rstrip("=")
+    sig = hmac.new(settings.SECRET_KEY.encode("utf-8"), payload_b64.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"{payload_b64}.{sig}"
+
+
+def verify_session_token(token: str) -> Optional[Dict[str, Any]]:
+    """Verify a signed session token and return its payload if valid and unexpired."""
+    if not token or "." not in token:
+        return None
+    try:
+        payload_b64, sig = token.rsplit(".", 1)
+        expected_sig = hmac.new(
+            settings.SECRET_KEY.encode("utf-8"), payload_b64.encode("utf-8"), hashlib.sha256
+        ).hexdigest()
+        if not hmac.compare_digest(sig, expected_sig):
+            return None
+        padded = payload_b64 + "=" * (-len(payload_b64) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded).decode("utf-8"))
+        if int(payload.get("exp", 0)) < int(time.time()):
+            return None
+        return payload
+    except Exception:
+        return None

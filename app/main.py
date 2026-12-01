@@ -19,16 +19,20 @@ scheduler = ReminderScheduler()
 
 
 async def background_reminder_worker():
-    """Background task polling for due reminders every 60 seconds (PDF Section 12.1)."""
+    """Background task polling for due reminders every 10 seconds & Google Calendar notifications every 60s."""
+    tick = 0
     while True:
         try:
             db = SessionLocal()
             try:
                 scheduler.poll_and_dispatch_due_reminders(db)
+                if tick % 6 == 0:
+                    scheduler.poll_google_calendar_notifications(db)
             finally:
                 db.close()
         except Exception as e:
             logger.error(f"Error in background reminder worker: {e}")
+        tick += 1
         await asyncio.sleep(10)
 
 

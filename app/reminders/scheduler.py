@@ -18,6 +18,7 @@ class ReminderScheduler:
         self.telegram = TelegramNotifier()
         self.email = EmailNotifier()
         self.in_app = InAppNotifier()
+        self._notified_gcal_events: set[str] = set()
 
     def _get_telegram_creds(self, db: Session, user: User) -> tuple[str, str]:
         conn = db.query(ConnectorModel).filter_by(user_id=user.id, type="telegram", status="active").first()
@@ -107,3 +108,50 @@ class ReminderScheduler:
             self.telegram.send_digest(user.email, "Daily Deadline Digest", upcoming_tasks, bot_token=bot_token, chat_id=chat_id)
         self.email.send_digest(user.email, "Daily Deadline Digest", upcoming_tasks)
         return upcoming_tasks
+
+    def poll_google_calendar_notifications(self, db: Session) -> int:
+        """Poll connected Google Calendar accounts for upcoming events and push Telegram notifications."""
+        from app.calendar.google import get_user_gcal_provider
+        notified = 0
+        users = db.query(User).all()
+        for user in users:
+            provider = get_user_gcal_provider(db, user)
+            if not provider.is_configured():
+                continue
+            events = provider.list_upcoming_events(hours_ahead=2, max_results=10)
+            if not events:
+                continue
+            bot_token, chat_id = self._get_telegram_creds(db, user)
+            now_user = self._user_now(user.timezone)
+            tz = ZoneInfo(user.timezone or "Asia/Kolkata")
+            for ev in events:
+                ev_id = ev.get("id")
+                if not ev_id or ev_id in self._notified_gcal_events:
+                    continue
+                # Skip events managed by UDA itself if already covered by our ladder, unless starting within 15m
+                start_info = ev.get("start", {})
+                start_str = start_info.get("dateTime")
+                if not start_str:
+                    continue
+                try:
+                    start_dt = datetime.fromisoformat(start_str)
+                    if start_dt.tzinfo is not None:
+                        start_naive = start_dt.astimezone(tz).replace(tzinfo=None)
+                    else:
+                        start_naive = start_dt
+                except Exception:
+                    continue
+                mins_until = (start_naive - now_user).total_seconds() / 60.0
+                if 0 <= mins_until <= 30:
+                    summary = ev.get("summary", "Calendar Event")
+                    start_disp = start_naive.strftime("%I:%M %p")
+                    if bot_token and chat_id:
+                        ok = self.telegram.send_text(
+                            f"🗓 *Google Calendar Notification*\n\n📌 *{summary}*\n⏰ Starts in `{int(mins_until)} min` (`{start_disp}`)\n🔗 Synced with Google Calendar",
+                            chat_id=chat_id,
+                            bot_token=bot_token
+                        )
+                        if ok:
+                            self._notified_gcal_events.add(ev_id)
+                            notified += 1
+        return notified

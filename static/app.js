@@ -1,16 +1,38 @@
 // Universal Deadline Agent Web Dashboard Application
 
-document.addEventListener('DOMContentLoaded', () => {
+let currentUser = null;
+let authMode = 'login';
+
+// Automatically attach Bearer token & cookies on all /v1/ API calls
+const _origFetch = window.fetch.bind(window);
+window.fetch = (url, opts = {}) => {
+  const options = { credentials: 'same-origin', ...opts };
+  const token = localStorage.getItem('uda_token');
+  if (token && typeof url === 'string' && url.startsWith('/v1/')) {
+    options.headers = { ...(options.headers || {}), Authorization: `Bearer ${token}` };
+  }
+  return _origFetch(url, options);
+};
+
+document.addEventListener('DOMContentLoaded', async () => {
   if (window.lucide) {
     window.lucide.createIcons();
   }
+  initAuthGate();
   initTabs();
   initGlobalSearch();
   initSimulator();
   initModal();
   initConnectorModal();
+  initGCalModal();
+  initFacultyPortal();
   initSettings();
-  loadAllData();
+
+  handleOAuthRedirectNotice();
+  const authed = await checkAuthSession();
+  if (authed) {
+    await loadAllData();
+  }
 });
 
 // ----------------- Tab Navigation -----------------
@@ -33,9 +55,10 @@ function switchTab(target) {
   const activeView = document.getElementById(`view-${target}`);
   if (activeView) activeView.classList.remove('hidden');
 
-  if (target === 'home') loadTasks();
+  if (target === 'home') { loadTasks(); loadAnnouncements(); }
   if (target === 'inbox') loadInbox();
   if (target === 'tasks') loadTasks();
+  if (target === 'faculty') loadAnnouncements();
   if (target === 'connectors') loadConnectors();
   if (target === 'audit') loadAuditLogs();
   if (target === 'settings') loadSettings();
@@ -67,7 +90,7 @@ function initGlobalSearch() {
 // ----------------- Data Loading -----------------
 
 async function loadAllData() {
-  await Promise.all([loadStats(), loadInbox(), loadTasks(), loadConnectors()]);
+  await Promise.all([loadStats(), loadInbox(), loadTasks(), loadConnectors(), loadAnnouncements()]);
 }
 
 async function loadStats() {
@@ -86,6 +109,12 @@ async function loadStats() {
       inboxBadge.classList.remove('hidden');
     } else {
       inboxBadge.classList.add('hidden');
+    }
+
+    const facBadge = document.getElementById('tab-faculty-badge');
+    if (facBadge && data.announcements_count > 0) {
+      facBadge.innerText = data.announcements_count;
+      facBadge.classList.remove('hidden');
     }
 
     document.getElementById('tab-tasks-badge').innerText = data.open_tasks;
@@ -577,6 +606,72 @@ async function loadConnectors() {
   } catch (err) {
     grid.innerHTML = `<p class="text-xs text-rose-400">Error loading Telegram connector status.</p>`;
   }
+
+  await loadGoogleCalendarCard();
+}
+
+async function loadGoogleCalendarCard() {
+  const gcalGrid = document.getElementById('google-calendar-card');
+  if (!gcalGrid) return;
+  try {
+    const res = await fetch('/v1/calendar/status');
+    const st = await res.json();
+    const isConnected = !!st.google_connected;
+    const badge = isConnected
+      ? `<span class="text-xs uppercase font-semibold px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center space-x-1.5"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span><span>Connected (${st.calendar_summary || 'Primary'})</span></span>`
+      : `<span class="text-xs uppercase font-semibold px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">Local .ics Fallback</span>`;
+
+    gcalGrid.innerHTML = `
+      <div class="obsidian-card rounded-2xl p-6 space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div class="flex items-center space-x-3.5">
+            <div class="w-12 h-12 rounded-2xl bg-white/[0.06] border border-white/15 flex items-center justify-center text-white">
+              <i data-lucide="calendar" class="w-6 h-6"></i>
+            </div>
+            <div>
+              <h3 class="text-lg font-bold text-white">Google Calendar & Native Notifications</h3>
+              <p class="text-xs text-zinc-400">Syncs every deadline to Google Calendar with Email (1d before) & Push/Popup (3h, 30m, 10m before) alerts.</p>
+            </div>
+          </div>
+          ${badge}
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs bg-black/50 p-4 rounded-xl border border-white/[0.07]">
+          <div>
+            <p class="text-zinc-500 uppercase text-[10px] font-semibold mb-1">1. Google Calendar Notifications</p>
+            <p class="${isConnected ? 'text-emerald-400 font-semibold' : 'text-zinc-300'}">${isConnected ? '✅ Email (1d) + Popup (3h, 30m, 10m) + Live Telegram Calendar Alerts Active' : 'Connect Google OAuth2 to enable native Google Calendar email & push alerts.'}</p>
+          </div>
+          <div>
+            <p class="text-zinc-500 uppercase text-[10px] font-semibold mb-1">2. Upcoming Event Sync</p>
+            <p class="text-zinc-300">${isConnected ? 'Polls Google Calendar every 60s and notifies you on Telegram 30m before events.' : 'Currently exporting via local RFC-5545 Webcal/ICS feed.'}</p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.07]">
+          <span class="text-xs font-mono text-zinc-500">Provider: <span class="text-zinc-300">${st.provider}</span></span>
+          <div class="flex flex-wrap items-center gap-2">
+            ${isConnected ? `
+              <button onclick="syncAllToGoogleCalendar()" class="px-4 py-2 bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 border border-white/15 rounded-full text-xs font-semibold transition">
+                Sync Open Tasks Now
+              </button>
+              <button onclick="viewGoogleCalendarEvents()" class="px-4 py-2 bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 border border-white/15 rounded-full text-xs font-semibold transition">
+                Live Events
+              </button>
+              <button onclick="disconnectGoogleCalendar()" class="px-4 py-2 bg-rose-500/15 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/30 rounded-full text-xs font-semibold transition">
+                Disconnect
+              </button>
+            ` : ''}
+            <button onclick="openGCalModal()" class="px-5 py-2 bg-white hover:bg-zinc-200 text-black rounded-full text-xs font-semibold shadow-sm transition">
+              ${isConnected ? 'Update Google OAuth →' : 'Connect Google Calendar →'}
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+    if (window.lucide) window.lucide.createIcons();
+  } catch (e) {
+    console.error('Error loading Google Calendar card:', e);
+  }
 }
 
 async function sendTelegramTestPing() {
@@ -846,4 +941,431 @@ function initModal() {
       alert('Error creating task: ' + err.message);
     }
   });
+}
+
+// ----------------- One-Time Password Authentication -----------------
+
+function handleOAuthRedirectNotice() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('gcal') === 'connected') {
+    window.history.replaceState({}, '', '/');
+    setTimeout(() => {
+      alert('✅ Google Calendar connected! All new deadlines will now sync with Google Calendar email & popup notifications.');
+      switchTab('connectors');
+    }, 400);
+  } else if (params.get('gcal_error')) {
+    const err = params.get('gcal_error');
+    window.history.replaceState({}, '', '/');
+    setTimeout(() => alert('Google Calendar OAuth error: ' + err), 400);
+  }
+}
+
+async function checkAuthSession() {
+  const gate = document.getElementById('auth-gate');
+  try {
+    const res = await fetch('/v1/auth/me');
+    if (res.ok) {
+      currentUser = await res.json();
+      applyAuthenticatedUser(currentUser);
+      if (gate) gate.classList.add('hidden');
+      return true;
+    }
+  } catch (e) {
+    console.error('Auth check failed:', e);
+  }
+  if (gate) {
+    gate.classList.remove('hidden');
+    if (window.lucide) window.lucide.createIcons();
+  }
+  return false;
+}
+
+function applyAuthenticatedUser(user) {
+  const name = user.full_name || user.email.split('@')[0];
+  const role = (user.role || 'student').toUpperCase();
+  const avatar = document.getElementById('profile-avatar');
+  const pName = document.getElementById('profile-name');
+  const pRole = document.getElementById('profile-role');
+  const navFacLabel = document.getElementById('nav-faculty-label');
+  const facComposer = document.getElementById('faculty-composer-card');
+
+  if (avatar) avatar.innerText = name.charAt(0).toUpperCase();
+  if (pName) pName.innerText = name;
+  if (pRole) pRole.innerText = role;
+  if (navFacLabel) navFacLabel.innerText = user.role === 'faculty' ? 'Faculty Portal' : 'Faculty Notices';
+
+  if (facComposer) {
+    if (user.role === 'faculty') {
+      facComposer.classList.remove('hidden');
+      loadStudentsForFaculty();
+    } else {
+      facComposer.classList.add('hidden');
+    }
+  }
+}
+
+function fillDemoLogin(email, password) {
+  document.getElementById('auth-email').value = email;
+  document.getElementById('auth-password').value = password;
+  setAuthMode('login');
+}
+
+function setAuthMode(mode) {
+  authMode = mode;
+  const tabLogin = document.getElementById('auth-tab-login');
+  const tabReg = document.getElementById('auth-tab-register');
+  const regFields = document.getElementById('auth-register-fields');
+  const submitBtn = document.getElementById('auth-submit-btn');
+  const errBox = document.getElementById('auth-error');
+  if (errBox) errBox.classList.add('hidden');
+
+  if (mode === 'login') {
+    tabLogin.className = 'py-2 rounded-lg bg-white text-black transition';
+    tabReg.className = 'py-2 rounded-lg text-zinc-400 hover:text-white transition';
+    regFields.classList.add('hidden');
+    submitBtn.innerText = 'Sign In Once & Continue →';
+  } else {
+    tabReg.className = 'py-2 rounded-lg bg-white text-black transition';
+    tabLogin.className = 'py-2 rounded-lg text-zinc-400 hover:text-white transition';
+    regFields.classList.remove('hidden');
+    submitBtn.innerText = 'Create Account & Sign In →';
+  }
+}
+
+function initAuthGate() {
+  const tabLogin = document.getElementById('auth-tab-login');
+  const tabReg = document.getElementById('auth-tab-register');
+  const form = document.getElementById('auth-form');
+  const btnLogout = document.getElementById('btn-logout');
+
+  if (tabLogin) tabLogin.addEventListener('click', () => setAuthMode('login'));
+  if (tabReg) tabReg.addEventListener('click', () => setAuthMode('register'));
+
+  if (form) {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = document.getElementById('auth-email').value.trim();
+      const password = document.getElementById('auth-password').value;
+      const errBox = document.getElementById('auth-error');
+      const submitBtn = document.getElementById('auth-submit-btn');
+      errBox.classList.add('hidden');
+      submitBtn.disabled = true;
+
+      try {
+        const endpoint = authMode === 'login' ? '/v1/auth/login' : '/v1/auth/register';
+        const body = authMode === 'login'
+          ? { email, password }
+          : {
+              email,
+              password,
+              full_name: document.getElementById('auth-name').value.trim(),
+              role: document.getElementById('auth-role').value,
+            };
+
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          errBox.innerText = data.detail || 'Authentication failed.';
+          errBox.classList.remove('hidden');
+        } else {
+          if (data.access_token) {
+            localStorage.setItem('uda_token', data.access_token);
+          }
+          currentUser = data.user;
+          applyAuthenticatedUser(currentUser);
+          document.getElementById('auth-gate').classList.add('hidden');
+          await loadAllData();
+        }
+      } catch (err) {
+        errBox.innerText = 'Network error: ' + err.message;
+        errBox.classList.remove('hidden');
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+  }
+
+  if (btnLogout) {
+    btnLogout.addEventListener('click', async () => {
+      localStorage.removeItem('uda_token');
+      await fetch('/v1/auth/logout', { method: 'POST' });
+      currentUser = null;
+      document.getElementById('auth-gate').classList.remove('hidden');
+      if (window.lucide) window.lucide.createIcons();
+    });
+  }
+}
+
+// ----------------- Google Calendar Modal & Actions -----------------
+
+function openGCalModal() {
+  const modal = document.getElementById('modal-configure-gcal');
+  const redirectEl = document.getElementById('gcal-redirect-uri');
+  const statusEl = document.getElementById('gcal-modal-status');
+  if (redirectEl) redirectEl.innerText = `${window.location.origin}/v1/calendar/google/oauth/callback`;
+  if (statusEl) statusEl.classList.add('hidden');
+  if (modal) modal.classList.remove('hidden');
+}
+
+function initGCalModal() {
+  const modal = document.getElementById('modal-configure-gcal');
+  if (!modal) return;
+  document.querySelectorAll('.gcal-modal-close').forEach(btn => {
+    btn.addEventListener('click', () => modal.classList.add('hidden'));
+  });
+
+  const btnOAuth = document.getElementById('gcal-btn-oauth');
+  if (btnOAuth) {
+    btnOAuth.addEventListener('click', async () => {
+      const clientId = document.getElementById('gcal-client-id').value.trim();
+      const clientSecret = document.getElementById('gcal-client-secret').value.trim();
+      const statusEl = document.getElementById('gcal-modal-status');
+      statusEl.classList.add('hidden');
+      try {
+        const res = await fetch('/v1/calendar/google/oauth/start', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ client_id: clientId, client_secret: clientSecret }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          statusEl.className = 'text-xs p-2.5 rounded-xl bg-rose-500/20 text-rose-300 border border-rose-500/30';
+          statusEl.innerText = data.detail || 'Could not start Google OAuth.';
+          statusEl.classList.remove('hidden');
+        } else if (data.auth_url) {
+          window.location.href = data.auth_url;
+        }
+      } catch (e) {
+        alert('Error: ' + e.message);
+      }
+    });
+  }
+
+  const btnSave = document.getElementById('gcal-btn-save');
+  if (btnSave) {
+    btnSave.addEventListener('click', async () => {
+      const clientId = document.getElementById('gcal-client-id').value.trim();
+      const clientSecret = document.getElementById('gcal-client-secret').value.trim();
+      const refreshToken = document.getElementById('gcal-refresh-token').value.trim();
+      const statusEl = document.getElementById('gcal-modal-status');
+      btnSave.disabled = true;
+      btnSave.innerText = 'Verifying...';
+      try {
+        const res = await fetch('/v1/calendar/google/configure', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ client_id: clientId, client_secret: clientSecret, refresh_token: refreshToken }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          statusEl.className = 'text-xs p-2.5 rounded-xl bg-rose-500/20 text-rose-300 border border-rose-500/30';
+          statusEl.innerText = data.detail || 'Verification failed.';
+          statusEl.classList.remove('hidden');
+        } else {
+          statusEl.className = 'text-xs p-2.5 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+          statusEl.innerText = `Connected to ${data.calendar_summary || 'Google Calendar'}!`;
+          statusEl.classList.remove('hidden');
+          setTimeout(() => {
+            modal.classList.add('hidden');
+            loadConnectors();
+          }, 1000);
+        }
+      } catch (e) {
+        alert('Error: ' + e.message);
+      } finally {
+        btnSave.disabled = false;
+        btnSave.innerText = 'Save Refresh Token';
+      }
+    });
+  }
+}
+
+async function syncAllToGoogleCalendar() {
+  try {
+    const res = await fetch('/v1/calendar/google/sync-all', { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) alert(data.detail || 'Sync failed.');
+    else {
+      alert(`✅ Synced ${data.synced_count}/${data.total_open} open deadlines to Google Calendar with Email & Popup alerts!`);
+      await loadTasks();
+    }
+  } catch (e) {
+    alert('Error: ' + e.message);
+  }
+}
+
+async function viewGoogleCalendarEvents() {
+  const panel = document.getElementById('google-calendar-events-panel');
+  if (!panel) return;
+  try {
+    const res = await fetch('/v1/calendar/google/events');
+    const data = await res.json();
+    panel.classList.remove('hidden');
+    if (!data.events || data.events.length === 0) {
+      panel.innerHTML = `<p class="text-xs text-zinc-400">No upcoming events in Google Calendar for the next 72 hours.</p>`;
+      return;
+    }
+    panel.innerHTML = `
+      <div class="flex items-center justify-between">
+        <h4 class="text-sm font-bold text-white">Upcoming Google Calendar Events (Next 72h)</h4>
+        <button onclick="document.getElementById('google-calendar-events-panel').classList.add('hidden')" class="text-xs text-zinc-400 hover:text-white">Hide</button>
+      </div>
+      <div class="space-y-2">
+        ${data.events.map(ev => `
+          <div class="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/[0.06] text-xs">
+            <span class="font-semibold text-white truncate pr-3">${ev.summary}</span>
+            <span class="font-mono text-zinc-400 shrink-0">${ev.start ? new Date(ev.start).toLocaleString() : 'TBD'}</span>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  } catch (e) {
+    alert('Error fetching events: ' + e.message);
+  }
+}
+
+async function disconnectGoogleCalendar() {
+  if (!confirm('Disconnect Google Calendar and fall back to local .ics feed?')) return;
+  await fetch('/v1/calendar/google/disconnect', { method: 'DELETE' });
+  const panel = document.getElementById('google-calendar-events-panel');
+  if (panel) panel.classList.add('hidden');
+  await loadConnectors();
+}
+
+// ----------------- Faculty-to-Student Communication Hub -----------------
+
+async function loadStudentsForFaculty() {
+  const sel = document.getElementById('fac-target');
+  if (!sel) return;
+  try {
+    const res = await fetch('/v1/faculty/students');
+    if (!res.ok) return;
+    const students = await res.json();
+    sel.innerHTML = `<option value="all">All Students (Broadcast)</option>` +
+      students.map(s => `<option value="${s.email}">${s.full_name} (${s.email})</option>`).join('');
+  } catch (e) {
+    console.error('Failed to load students:', e);
+  }
+}
+
+async function loadAnnouncements() {
+  const feed = document.getElementById('faculty-announcements-list');
+  const homePreview = document.getElementById('home-faculty-preview');
+  try {
+    const res = await fetch('/v1/announcements');
+    if (!res.ok) return;
+    const list = await res.json();
+
+    if (homePreview) {
+      if (!list.length) {
+        homePreview.innerHTML = `<p class="text-zinc-500 py-3">No faculty notices yet.</p>`;
+      } else {
+        homePreview.innerHTML = list.slice(0, 4).map(a => `
+          <div class="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/[0.06]">
+            <div class="min-w-0 pr-3">
+              <p class="text-xs font-semibold text-white truncate">[${a.course_code}] ${a.title}</p>
+              <p class="text-[11px] text-zinc-500 truncate">From ${a.faculty_name} • ${a.message}</p>
+            </div>
+            <span class="text-[10px] font-mono text-zinc-400 shrink-0">${a.due_at ? new Date(a.due_at).toLocaleDateString() : 'Notice'}</span>
+          </div>
+        `).join('');
+      }
+    }
+
+    if (feed) {
+      if (!list.length) {
+        feed.innerHTML = `
+          <div class="obsidian-card text-center py-12 rounded-2xl">
+            <i data-lucide="megaphone" class="w-9 h-9 mx-auto text-zinc-400 mb-2"></i>
+            <p class="text-sm text-white font-semibold">No faculty announcements yet</p>
+            <p class="text-xs text-zinc-500 mt-1">Updates and deadlines shared by your professors will appear here automatically.</p>
+          </div>
+        `;
+      } else {
+        feed.innerHTML = list.map(a => `
+          <div class="obsidian-card rounded-2xl p-5 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center space-x-2">
+                <span class="text-[10px] uppercase font-semibold px-2.5 py-0.5 rounded-full bg-white/10 text-white border border-white/15">${a.course_code}</span>
+                <span class="text-[10px] uppercase font-semibold px-2 py-0.5 rounded-full bg-white/[0.05] text-zinc-300 border border-white/10">${a.priority}</span>
+                <span class="text-xs text-zinc-400">From <b class="text-white">${a.faculty_name}</b></span>
+              </div>
+              <span class="text-[11px] font-mono text-zinc-500">${a.created_at ? new Date(a.created_at).toLocaleString() : ''}</span>
+            </div>
+            <h4 class="text-base font-bold text-white">${a.title}</h4>
+            <p class="text-xs text-zinc-300 leading-relaxed whitespace-pre-line">${a.message}</p>
+            <div class="flex flex-wrap items-center gap-3 pt-2 border-t border-white/[0.06] text-[11px] text-zinc-400">
+              <span>Target: <b class="text-zinc-200">${a.target_student_email}</b></span>
+              ${a.due_at ? `<span>📅 Deadline: <b class="text-emerald-300">${new Date(a.due_at).toLocaleString()}</b></span>` : ''}
+              <span>👥 Notified: <b class="text-zinc-200">${a.students_notified}</b> student(s)</span>
+            </div>
+          </div>
+        `).join('');
+      }
+      if (window.lucide) window.lucide.createIcons();
+    }
+  } catch (e) {
+    console.error('Error loading announcements:', e);
+  }
+}
+
+function initFacultyPortal() {
+  const btnRefresh = document.getElementById('btn-refresh-announcements');
+  if (btnRefresh) btnRefresh.addEventListener('click', loadAnnouncements);
+
+  const btnSend = document.getElementById('btn-faculty-send');
+  if (btnSend) {
+    btnSend.addEventListener('click', async () => {
+      const title = document.getElementById('fac-title').value.trim();
+      const message = document.getElementById('fac-message').value.trim();
+      const course_code = document.getElementById('fac-course').value.trim() || 'General';
+      const target_student_email = document.getElementById('fac-target').value;
+      const priority = document.getElementById('fac-priority').value;
+      const dueRaw = document.getElementById('fac-due').value;
+      const statusEl = document.getElementById('fac-status-msg');
+
+      if (!title || !message) {
+        alert('Please enter both a notice title and message for students.');
+        return;
+      }
+
+      btnSend.disabled = true;
+      statusEl.innerText = 'Sending announcement & syncing calendars...';
+      try {
+        const res = await fetch('/v1/faculty/announce', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title,
+            message,
+            course_code,
+            target_student_email,
+            priority,
+            due_at: dueRaw ? new Date(dueRaw).toISOString() : null,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          statusEl.className = 'text-xs text-rose-400';
+          statusEl.innerText = data.detail || 'Failed to send announcement.';
+        } else {
+          statusEl.className = 'text-xs text-emerald-400';
+          statusEl.innerText = `✅ Sent to ${data.students_notified} student(s) • ${data.tasks_created} calendar task(s) created.`;
+          document.getElementById('fac-title').value = '';
+          document.getElementById('fac-message').value = '';
+          document.getElementById('fac-due').value = '';
+          await loadAllData();
+        }
+      } catch (e) {
+        statusEl.className = 'text-xs text-rose-400';
+        statusEl.innerText = 'Error: ' + e.message;
+      } finally {
+        btnSend.disabled = false;
+      }
+    });
+  }
 }
